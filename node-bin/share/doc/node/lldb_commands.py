@@ -13,6 +13,8 @@ import re
 
 import lldb
 
+import utils.transport
+import utils.session
 #####################
 # Helper functions. #
 #####################
