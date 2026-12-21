@@ -2,13 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { EscrowActivity } from '@/components/escrow/EscrowActivity';
+import { parseEscrowIdParam } from '@/lib/routeParams';
 
 export const metadata: Metadata = { title: 'Escrow activity' };
 
 export default async function EscrowActivityPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const numericId = Number(id);
-  if (!Number.isSafeInteger(numericId) || numericId <= 0 || String(numericId) !== id) notFound();
+  const numericId = parseEscrowIdParam(id);
+  if (numericId === null) notFound();
 
   return (
     <div className="container">

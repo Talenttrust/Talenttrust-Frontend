@@ -7,6 +7,7 @@ import { buildStatement } from '@/lib/statement';
 import { PrintButton } from '@/components/PrintButton';
 import { StatementDownloads } from '@/components/StatementDownloads';
 import { reconcile } from '@/lib/statementExport';
+import { parseEscrowIdParam } from '@/lib/routeParams';
 
 export const metadata: Metadata = { title: 'Escrow statement' };
 
@@ -27,8 +28,8 @@ function formatDate(value?: string): string {
 
 export default async function StatementPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const numericId = Number(id);
-  if (!Number.isInteger(numericId) || numericId <= 0) notFound();
+  const numericId = parseEscrowIdParam(id);
+  if (numericId === null) notFound();
 
   const contract = await fetchContract(numericId);
   if (!contract) notFound();

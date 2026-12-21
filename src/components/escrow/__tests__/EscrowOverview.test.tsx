@@ -84,6 +84,10 @@ describe('EscrowOverview', () => {
       'href',
       '/contracts/onchain/42',
     );
+    expect(screen.getByRole('link', { name: 'View activity' })).toHaveAttribute(
+      'href',
+      '/contracts/42/activity',
+    );
   });
 
   it('shows a friendly not-found state for API 404 errors', () => {
