@@ -1,5 +1,13 @@
 import { site } from './site';
-import { parseContract, parseContractList, parseReputation, parseStats, unwrapData } from './schemas';
+import {
+  parseContract,
+  parseContractList,
+  parseHistory,
+  parseReputation,
+  parseStats,
+  unwrapData,
+  type ActivityEvent,
+} from './schemas';
 
 export interface Milestone {
   index: number;
@@ -48,6 +56,11 @@ export interface Stats {
   byStatus: Record<EscrowContract["status"], number>;
   totalEscrowed: number;
   totalReleased: number;
+}
+
+export interface EscrowHistoryPage {
+  events: ActivityEvent[];
+  nextCursor: string | null;
 }
 
 export async function getStats(): Promise<Stats> {
@@ -315,4 +328,27 @@ export async function listContracts(opts?: {
     });
   }
   return list.data;
+}
+
+/**
+ * Fetch one page of indexed escrow activity history.
+ *
+ * Calls GET /api/v1/contracts/:id/history?cursor=<cursor>. The response is
+ * parsed with `parseHistory` and mapped to `ActivityEvent` entries so the
+ * activity timeline can merge it with live RPC events.
+ */
+export async function getEscrowHistory(id: number | string, cursor?: string | null): Promise<EscrowHistoryPage> {
+  const params = new URLSearchParams();
+  if (cursor) params.set('cursor', cursor);
+  const qs = params.toString();
+  const res = await api<unknown>(`/api/v1/contracts/${encodeURIComponent(String(id))}/history${qs ? `?${qs}` : ''}`);
+  const parsed = parseHistory(unwrapData(res), 'data');
+  if (!parsed.ok) {
+    throw new ApiError({
+      kind: 'schema',
+      message: `${parsed.path}: ${parsed.message}`,
+      userMessage: `Invalid escrow history payload (${parsed.path}).`,
+    });
+  }
+  return parsed.data;
 }
