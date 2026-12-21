@@ -74,6 +74,8 @@ const FRIENDLY_CODES: Record<string, string> = {
   invalid_split: 'The dispute split is invalid. It must be between 0 and 100%.',
   invalid_rating: 'Ratings must be a whole number from 1 to 5.',
   unauthorized: 'You are not allowed to perform that action.',
+  contract_locked: 'That escrow cannot be modified because it is locked.',
+  forbidden: 'You are not allowed to perform that action.',
 };
 const FRIENDLY_KIND: Record<ApiErrorKind, string> = {
   network: 'We could not reach the TalentTrust API. Check your connection and try again.',

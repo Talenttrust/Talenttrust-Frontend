@@ -5,7 +5,10 @@ import { CopyButton } from '@/components/CopyButton';
 import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { WatchToggle } from '@/components/WatchToggle';
-import { useContract } from '@/hooks/useContracts';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { api } from '@/lib/api';
+import { contractKey, isContractsListKey, CONTRACTS_PREFIX } from '@/lib/swr';
+import { useRouter } from 'next/navigation';
 import type { EscrowContract } from '@/lib/api';
 
 function percentage(value: number, total: number): number {
@@ -37,7 +40,6 @@ function Progress({ contract, label, value }: { contract: EscrowContract; label:
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        aria-valuetext={`${value} of ${contract.totalAmount} ${contract.token} (${percent}%)`}
       >
         <span style={{ width: `${percent}%` }} />
       </div>
@@ -66,8 +68,9 @@ function OverviewLoading() {
   );
 }
 
-export function EscrowOverview({ id }: { id: number }) {
+export function EscrowOverview({ id, walletAddress }: { id: number; walletAddress?: string }) {
   const { contract, error, isLoading, isValidating, mutate } = useContract(id);
+  const router = useRouter();
 
   if (isLoading || (!contract && !error)) return <OverviewLoading />;
 
@@ -108,6 +111,35 @@ export function EscrowOverview({ id }: { id: number }) {
 
   const disputeOpened = formatDate(contract.dispute?.openedAt ?? contract.disputeOpenedAt ?? contract.disputedAt);
   const disputeResolved = formatDate(contract.dispute?.resolvedAt ?? undefined);
+
+  const canWithdraw =
+    walletAddress && contract.client === walletAddress && contract.status === 'Created' && contract.fundedAmount === 0;
+
+  const confirm = useConfirm();
+
+  const handleWithdraw = async () => {
+    const confirmed = await confirm({
+      title: `Withdraw escrow #${contract.id}?`,
+      description: `This will delete escrow #${contract.id} and remove it from both parties' dashboards. This cannot be undone.`,
+      tone: 'danger',
+      confirmLabel: 'Withdraw',
+      cancelLabel: 'Cancel',
+    });
+    if (!confirmed) return;
+
+    try {
+      const response = await api(`/api/v1/contracts/${contract.id}`, {
+        method: 'DELETE',
+      });
+      // Remove from all list caches and clear detail key.
+      await mutate((key) => isContractsListKey(key), undefined, { revalidate: true });
+      await mutate(contractKey(contract.id), null, { revalidate: false });
+      router.push('/contracts');
+    } catch (e) {
+      const error = e instanceof Error ? e : new Error(String(e));
+      throw error;
+    }
+  };
 
   return (
     <div className="container">
@@ -154,7 +186,7 @@ export function EscrowOverview({ id }: { id: number }) {
           <dl className="kv">
             <dt>Raised by</dt>
             <dd className="mono">
-              {contract.dispute.raisedBy}{' '}
+              {contract.dispute.raisedBy}{ ' '}
               <CopyButton value={contract.dispute.raisedBy} label="Copy dispute raiser address" />
             </dd>
             {disputeOpened && (
@@ -190,6 +222,15 @@ export function EscrowOverview({ id }: { id: number }) {
         <Link href="/contracts" className="btn btn-secondary">
           Back to escrows
         </Link>
+        {canWithdraw && (
+          <button
+            className="btn btn-danger"
+            onClick={handleWithdraw}
+            disabled={isValidating}
+          >
+            Withdraw escrow
+          </button>
+        )}
       </nav>
     </div>
   );
