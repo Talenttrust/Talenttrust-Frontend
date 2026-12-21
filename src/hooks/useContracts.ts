@@ -27,10 +27,10 @@ export function useContracts(filters?: ContractFilters) {
   };
 }
 
-export function useContract(id: number | string | null) {
+export function useContract(id: number | string | null, initialContract?: EscrowContract) {
   const { data, error, isValidating, isLoading, mutate } = useSWR<
     EscrowContract | { data: EscrowContract }
-  >(id == null ? null : contractKey(id));
+  >(id == null ? null : contractKey(id), initialContract ? { fallbackData: initialContract, revalidateOnMount: false } : {});
   const contract = data && 'data' in data ? data.data : data ?? null;
   return {
     contract,

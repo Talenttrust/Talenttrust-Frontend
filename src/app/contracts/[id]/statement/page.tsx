@@ -1,22 +1,13 @@
-import type { Metadata } from 'next';
+import { getEscrow } from '@/lib/escrowMetadata';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { site, explorerUrl } from '@/lib/site';
-import type { EscrowContract } from '@/lib/api';
 import { buildStatement } from '@/lib/statement';
 import { PrintButton } from '@/components/PrintButton';
 import { StatementDownloads } from '@/components/StatementDownloads';
 import { reconcile } from '@/lib/statementExport';
 
-export const metadata: Metadata = { title: 'Escrow statement' };
-
-async function fetchContract(id: number): Promise<EscrowContract | null> {
-  const res = await fetch(`${site.apiUrl}/api/v1/contracts/${id}`, { cache: 'no-store' });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Failed to load contract (${res.status})`);
-  const data = (await res.json().catch(() => ({}))) as { data?: EscrowContract };
-  return data.data ?? null;
-}
+export { generateMetadata } from '@/lib/escrowMetadata';
 
 function formatDate(value?: string): string {
   if (!value) return '—';
@@ -28,9 +19,10 @@ function formatDate(value?: string): string {
 export default async function StatementPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const numericId = Number(id);
-  if (!Number.isInteger(numericId) || numericId <= 0) notFound();
+  if (!Number.isSafeInteger(numericId) || numericId <= 0 || String(numericId) !== id) notFound();
 
-  const contract = await fetchContract(numericId);
+  const contract = await getEscrow(numericId);
+  if (contract === undefined) return <p>Escrow #{numericId} statement is temporarily unavailable.</p>;
   if (!contract) notFound();
 
   const statement = buildStatement(contract);

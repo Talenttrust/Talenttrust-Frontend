@@ -66,8 +66,8 @@ function OverviewLoading() {
   );
 }
 
-export function EscrowOverview({ id }: { id: number }) {
-  const { contract, error, isLoading, isValidating, mutate } = useContract(id);
+export function EscrowOverview({ id, initialContract }: { id: number; initialContract?: EscrowContract }) {
+  const { contract, error, isLoading, isValidating, mutate } = useContract(id, initialContract);
 
   if (isLoading || (!contract && !error)) return <OverviewLoading />;
 
