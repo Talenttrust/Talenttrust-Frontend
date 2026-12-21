@@ -1,11 +1,18 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { vi } from 'vitest';
 import OnChainEscrowActions from '../OnChainEscrowActions';
 import * as escrowLib from '@/lib/stellar/escrow';
 import * as submitLib from '@/lib/stellar/submit';
 import { useWallet } from '@/components/wallet/WalletProvider';
 import { escrowErrorMessage } from '@/lib/stellar/errors';
+
+const rpcMock = vi.hoisted(() => ({ simulateContractCallFor: vi.fn() }));
+
+vi.mock('@/lib/stellar/rpc', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/stellar/rpc')>();
+  return { ...actual, simulateContractCallFor: rpcMock.simulateContractCallFor };
+});
 
 vi.mock('@/components/wallet/WalletProvider');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -38,6 +45,7 @@ function wallet(address: string | null = CLIENT) {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  rpcMock.simulateContractCallFor.mockRejectedValue(new Error('offline'));
   wallet();
 });
 
@@ -337,5 +345,90 @@ describe('Funded escrow with milestones', () => {
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(/confirmed/i)
     );
+  });
+});
+
+// ── Token metadata decimals ───────────────────────────────────────────────────
+
+describe('token metadata decimals', () => {
+  const setupToken = (token: string) => {
+    vi.spyOn(escrowLib, 'getContract').mockResolvedValue({
+      ...BASE_ESCROW,
+      token,
+      totalAmount: 100_000_000n,
+      fundedAmount: 0n,
+    });
+    vi.spyOn(escrowLib, 'buildDepositTx').mockResolvedValue({
+      xdr: 'fakexdr',
+      networkPassphrase: 'Test',
+    });
+    vi.spyOn(submitLib, 'simulateSignSubmit').mockResolvedValue('txhash-usdc');
+  };
+
+  it('reformats the deposit prefill when metadata resolves after the escrow loads', async () => {
+    const TOKEN = 'CUSDC6DECIMALSPENDINGFIXTURE000000000000000000000000000001';
+    setupToken(TOKEN);
+
+    let resolveSymbol!: (value: unknown) => void;
+    let resolveDecimals!: (value: unknown) => void;
+    const symbolPromise = new Promise<unknown>((resolve) => { resolveSymbol = resolve; });
+    const decimalsPromise = new Promise<unknown>((resolve) => { resolveDecimals = resolve; });
+    rpcMock.simulateContractCallFor.mockImplementation((_id: string, method: string) =>
+      method === 'symbol' ? symbolPromise : decimalsPromise,
+    );
+
+    render(<OnChainEscrowActions id={1} />);
+
+    const input = await screen.findByRole('spinbutton', { name: /deposit amount in xlm/i });
+    await waitFor(() => expect(input).toHaveValue(10));
+    await waitFor(() => expect(rpcMock.simulateContractCallFor).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      resolveSymbol('USDC');
+      resolveDecimals(6);
+    });
+
+    await waitFor(() => expect(input).toHaveValue(100));
+    expect(screen.getByRole('spinbutton', { name: /deposit amount in usdc/i })).toBe(input);
+  });
+
+  it('parses the deposit amount with the token 6 decimals and hides the raw address', async () => {
+    const TOKEN = 'CUSDC6DECIMALSPARSINGFIXTURE000000000000000000000000000002';
+    setupToken(TOKEN);
+    rpcMock.simulateContractCallFor.mockImplementation(async (_id: string, method: string) =>
+      method === 'symbol' ? 'USDC' : 6,
+    );
+
+    render(<OnChainEscrowActions id={1} />);
+
+    const input = await screen.findByRole('spinbutton', { name: /deposit amount in usdc/i });
+    await waitFor(() => expect(input).toHaveValue(100));
+    expect(screen.queryByText(new RegExp(TOKEN))).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '12.5' } });
+    fireEvent.click(screen.getByRole('button', { name: /fund contract/i }));
+
+    await waitFor(() =>
+      expect(escrowLib.buildDepositTx).toHaveBeenCalledWith(1, 12_500_000n, CLIENT),
+    );
+  });
+
+  it('rejects fractional digits beyond the token decimals', async () => {
+    const TOKEN = 'CUSDC6DECIMALSPARSINGFIXTURE000000000000000000000000000003';
+    setupToken(TOKEN);
+    rpcMock.simulateContractCallFor.mockImplementation(async (_id: string, method: string) =>
+      method === 'symbol' ? 'USDC' : 6,
+    );
+
+    render(<OnChainEscrowActions id={1} />);
+
+    const input = await screen.findByRole('spinbutton', { name: /deposit amount in usdc/i });
+    await waitFor(() => expect(input).toHaveValue(100));
+
+    fireEvent.change(input, { target: { value: '1.1234567' } });
+    fireEvent.click(screen.getByRole('button', { name: /fund contract/i }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/too many decimal places \(max 6\)/i);
+    expect(escrowLib.buildDepositTx).not.toHaveBeenCalled();
   });
 });

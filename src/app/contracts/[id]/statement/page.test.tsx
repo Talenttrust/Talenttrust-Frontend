@@ -14,6 +14,8 @@ vi.mock('next/navigation', () => ({
 
 import StatementPage from '@/app/contracts/[id]/statement/page';
 
+const XLM = 10_000_000;
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -23,10 +25,10 @@ const contract = (over: Partial<EscrowContract> = {}): EscrowContract => ({
   client: 'GCLIENT',
   freelancer: 'GFREE',
   token: 'XLM',
-  milestones: [{ index: 0, title: 'Design', amount: 1000, released: true }],
-  totalAmount: 1000,
-  fundedAmount: 1000,
-  releasedAmount: 1000,
+  milestones: [{ index: 0, title: 'Design', amount: 1000 * XLM, released: true }],
+  totalAmount: 1000 * XLM,
+  fundedAmount: 1000 * XLM,
+  releasedAmount: 1000 * XLM,
   status: 'Completed',
   reputationIssued: false,
   createdAt: '2026-01-02T10:00:00.000Z',
@@ -91,13 +93,13 @@ describe('StatementPage', () => {
   });
 
   it('shows In progress for a funded escrow', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: contract({ status: 'Funded', releasedAmount: 0, milestones: [{ index: 0, title: 'Design', amount: 1000, released: false }] }) })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: contract({ status: 'Funded', releasedAmount: 0 * XLM, milestones: [{ index: 0, title: 'Design', amount: 1000 * XLM, released: false }] }) })));
     await renderPage('7');
     expect(screen.getAllByText(/in progress/i).length).toBeGreaterThan(0);
   });
 
   it('flags inconsistent ledger amounts while keeping download controls available', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: contract({ releasedAmount: 900, milestones: [{ index: 0, title: 'Design', amount: 900, released: true }] }) })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: contract({ releasedAmount: 900 * XLM, milestones: [{ index: 0, title: 'Design', amount: 900 * XLM, released: true }] }) })));
     await renderPage('7');
     expect(screen.getByRole('alert')).toHaveTextContent('Ledger minus budget: -100 XLM');
     expect(screen.getByRole('alert')).toHaveTextContent('Check the ledger');
@@ -126,14 +128,14 @@ describe('StatementPage', () => {
   });
 
   it('renders an empty zero-budget ledger without a mismatch', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: contract({ totalAmount: 0, fundedAmount: 0, releasedAmount: 0, milestones: [] }) })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: contract({ totalAmount: 0 * XLM, fundedAmount: 0 * XLM, releasedAmount: 0 * XLM, milestones: [] }) })));
     await renderPage('7');
     expect(screen.getByText('No payouts recorded yet.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it.each([null, '2026-02-01T09:00:00.000Z'])('renders dispute metadata with optional resolution time (%s)', async (resolvedAt) => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: contract({ status: 'Resolved', releasedAmount: 0, milestones: [], dispute: { raisedBy: 'GSYNTHETIC', reason: 'scope', freelancerBps: 5000, resolvedAt } }) })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: contract({ status: 'Resolved', releasedAmount: 0 * XLM, milestones: [], dispute: { raisedBy: 'GSYNTHETIC', reason: 'scope', freelancerBps: 5000, resolvedAt } }) })));
     await renderPage('7');
     expect(screen.getByText('Dispute raised by')).toBeInTheDocument();
     expect(screen.getByText('GSYNTHETIC')).toBeInTheDocument();

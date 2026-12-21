@@ -59,19 +59,29 @@ export function parseTokenAmount(text: string, decimals: number): bigint {
 }
 
 /**
+ * Format a raw token amount (bigint) as a decimal string without the symbol,
+ * e.g. "12.5" for 1_250_000 with 5 decimals. Suitable for input prefill.
+ */
+export function formatTokenAmountValue(raw: bigint, decimals: number): string {
+  const negative = raw < 0n;
+  const abs = negative ? -raw : raw;
+  const sign = negative ? '-' : '';
+  if (decimals === 0) {
+    return `${sign}${abs}`;
+  }
+  const scale = 10n ** BigInt(decimals);
+  const intPart = abs / scale;
+  const fracPart = abs % scale;
+  const fracStr = String(fracPart).padStart(decimals, '0').replace(/0+$/, '');
+  return fracStr ? `${sign}${intPart}.${fracStr}` : `${sign}${intPart}`;
+}
+
+/**
  * Format a raw token amount (bigint) as a human-readable string with the
  * token's symbol appended (e.g. "12.5 USDC", "1 XLM").
  */
 export function formatTokenAmount(raw: bigint, decimals: number, symbol: string): string {
-  if (decimals === 0) {
-    return `${raw} ${symbol}`;
-  }
-  const scale = 10n ** BigInt(decimals);
-  const intPart = raw / scale;
-  const fracPart = raw % scale;
-  const fracStr = String(fracPart).padStart(decimals, '0').replace(/0+$/, '');
-  const display = fracStr ? `${intPart}.${fracStr}` : `${intPart}`;
-  return `${display} ${symbol}`;
+  return `${formatTokenAmountValue(raw, decimals)} ${symbol}`;
 }
 
 /**

@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { Amount, formatAmountValue } from '@/components/Amount';
 import { CopyButton } from '@/components/CopyButton';
 import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { WatchToggle } from '@/components/WatchToggle';
 import { useContract } from '@/hooks/useContracts';
+import { useTokenMetadata } from '@/hooks/useTokenMetadata';
 import type { EscrowContract } from '@/lib/api';
 
 function percentage(value: number, total: number): number {
@@ -22,12 +24,16 @@ function formatDate(value?: string): string | null {
 
 function Progress({ contract, label, value }: { contract: EscrowContract; label: string; value: number }) {
   const percent = percentage(value, contract.totalAmount);
+  const { metadata } = useTokenMetadata(contract.token);
+  const formattedValue = formatAmountValue(value, metadata);
+  const formattedTotal = formatAmountValue(contract.totalAmount, metadata);
   return (
     <div className="stack" style={{ gap: 6 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <span>{label}</span>
         <strong>
-          {value} / {contract.totalAmount} {contract.token} ({percent}%)
+          <Amount value={value} token={contract.token} /> /{' '}
+          <Amount value={contract.totalAmount} token={contract.token} /> ({percent}%)
         </strong>
       </div>
       <div
@@ -37,7 +43,7 @@ function Progress({ contract, label, value }: { contract: EscrowContract; label:
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        aria-valuetext={`${value} of ${contract.totalAmount} ${contract.token} (${percent}%)`}
+        aria-valuetext={`${formattedValue} of ${formattedTotal} (${percent}%)`}
       >
         <span style={{ width: `${percent}%` }} />
       </div>

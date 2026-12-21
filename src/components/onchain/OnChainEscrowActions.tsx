@@ -2,15 +2,23 @@
 
 import React, { useEffect, useState, useCallback, useId, useRef } from 'react';
 import { useWallet } from '@/components/wallet/WalletProvider';
+import { Amount, formatAmountValue } from '@/components/Amount';
+import { useTokenMetadata } from '@/hooks/useTokenMetadata';
 import {
   getContract,
   buildDepositTx,
   buildReleaseTx,
   buildCancelTx,
-  formatStroops,
   ContractStatus,
   OnChainEscrow,
 } from '@/lib/stellar/escrow';
+import {
+  formatTokenAmount,
+  formatTokenAmountValue,
+  parseTokenAmount,
+  StroopConversionError,
+} from '@/lib/stellar/stroops';
+import type { TokenMetadata } from '@/lib/stellar/token';
 import { simulateSignSubmit, TxStatus } from '@/lib/stellar/submit';
 import { isTransactionCancelled } from '@/lib/stellar/transaction';
 import { parseContractError } from '@/lib/stellar/errors';
@@ -76,10 +84,6 @@ const STATUS_NAMES: Record<ContractStatus, string> = {
   Resolved: 'Resolved',
 };
 
-function xlm(stroops: bigint): string {
-  return `${formatStroops(stroops)} XLM`;
-}
-
 // ── TxProgress ────────────────────────────────────────────────────────────────
 
 type TxProgressProps = { status: TxStatus; error: string | null; txHash: string | null };
@@ -118,11 +122,13 @@ function TxProgress({ status, error, txHash }: TxProgressProps) {
 
 type CancelDialogProps = {
   refundAmount: bigint;
+  token: string;
+  metadata: TokenMetadata;
   onConfirm: () => void;
   onDismiss: () => void;
   titleId: string;
 };
-function CancelDialog({ refundAmount, onConfirm, onDismiss, titleId }: CancelDialogProps) {
+function CancelDialog({ refundAmount, token, metadata, onConfirm, onDismiss, titleId }: CancelDialogProps) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onDismiss();
@@ -145,8 +151,10 @@ function CancelDialog({ refundAmount, onConfirm, onDismiss, titleId }: CancelDia
           </h2>
           <p className="confirm-description">
             This will cancel the contract and refund{' '}
-            <strong aria-label={`${xlm(refundAmount)} will be refunded`}>
-              {xlm(refundAmount)}
+            <strong
+              aria-label={`${formatTokenAmount(refundAmount, metadata.decimals, metadata.symbol)} will be refunded`}
+            >
+              <Amount value={refundAmount} token={token} />
             </strong>{' '}
             to you.
           </p>
@@ -190,6 +198,10 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
   const [depositInput, setDepositInput] = useState('');
   const [showCancel, setShowCancel] = useState(false);
   const submitController = useRef<AbortController | null>(null);
+  const lastPrefill = useRef<{ key: string; value: string } | null>(null);
+  const { metadata } = useTokenMetadata(escrow?.token ?? null);
+  const metadataRef = useRef(metadata);
+  metadataRef.current = metadata;
 
   const cancelTitleId = useId();
   const depositInputId = useId();
@@ -201,7 +213,15 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
       const data = await getContract(id);
       setEscrow(data);
       const remaining = data.totalAmount - data.fundedAmount;
-      if (remaining > 0n) setDepositInput(formatStroops(remaining));
+      if (remaining > 0n) {
+        const decimals = metadataRef.current.decimals;
+        const initial = formatTokenAmountValue(remaining, decimals);
+        lastPrefill.current = {
+          key: `${data.id}:${data.token}:${remaining}:${decimals}`,
+          value: initial,
+        };
+        setDepositInput(initial);
+      }
     } catch (err) {
       setLoadError(parseContractError(err));
     } finally {
@@ -210,6 +230,24 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (!escrow) return;
+    const remaining = escrow.totalAmount - escrow.fundedAmount;
+    if (remaining <= 0n) {
+      lastPrefill.current = null;
+      return;
+    }
+    const formatted = formatTokenAmountValue(remaining, metadata.decimals);
+    const prefillKey = `${escrow.id}:${escrow.token}:${remaining}:${metadata.decimals}`;
+    if (lastPrefill.current?.key === prefillKey) return;
+    const previous = lastPrefill.current;
+    setDepositInput((current) => {
+      if (previous === null || current === previous.value || current === '') return formatted;
+      return current;
+    });
+    lastPrefill.current = { key: prefillKey, value: formatted };
+  }, [escrow, metadata.decimals]);
 
   useEffect(
     () => () => {
@@ -253,20 +291,27 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
 
   const handleDeposit = () => {
     if (!address || !escrow) return;
-    const xlmVal = parseFloat(depositInput);
-    if (isNaN(xlmVal) || xlmVal <= 0) {
+    let amount: bigint;
+    try {
+      amount = parseTokenAmount(depositInput, metadata.decimals);
+    } catch (err) {
       setTxStatus('error');
-      setTxError('Please enter a valid amount greater than 0.');
+      setTxError(
+        err instanceof StroopConversionError
+          ? err.message
+          : 'Please enter a valid amount greater than 0.',
+      );
       return;
     }
-    const stroops = BigInt(Math.round(xlmVal * 10_000_000));
     const remaining = escrow.totalAmount - escrow.fundedAmount;
-    if (stroops > remaining) {
+    if (amount > remaining) {
       setTxStatus('error');
-      setTxError(`Amount exceeds remaining: ${xlm(remaining)}.`);
+      setTxError(
+        `Amount exceeds remaining: ${formatTokenAmount(remaining, metadata.decimals, metadata.symbol)}.`,
+      );
       return;
     }
-    runTx(() => buildDepositTx(id, stroops, address));
+    runTx(() => buildDepositTx(id, amount, address));
   };
 
   const handleRelease = (index: number) => {
@@ -316,6 +361,8 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
       {showCancel && (
         <CancelDialog
           refundAmount={refundAmount}
+          token={escrow.token}
+          metadata={metadata}
           onConfirm={handleCancelConfirm}
           onDismiss={() => setShowCancel(false)}
           titleId={cancelTitleId}
@@ -341,15 +388,15 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
             </div>
             <div>
               <dt className="muted">Total</dt>
-              <dd>{xlm(escrow.totalAmount)}</dd>
+              <dd><Amount value={escrow.totalAmount} token={escrow.token} /></dd>
             </div>
             <div>
               <dt className="muted">Funded</dt>
-              <dd>{xlm(escrow.fundedAmount)}</dd>
+              <dd><Amount value={escrow.fundedAmount} token={escrow.token} /></dd>
             </div>
             <div>
               <dt className="muted">Released</dt>
-              <dd>{xlm(escrow.releasedAmount)}</dd>
+              <dd><Amount value={escrow.releasedAmount} token={escrow.token} /></dd>
             </div>
           </dl>
         </div>
@@ -366,22 +413,25 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
           <div className="onchain-section stack">
             <h3>Fund contract</h3>
             <p className="small muted">
-              Remaining to fund: <strong>{xlm(remaining)}</strong>
+              Remaining to fund:{' '}
+              <strong>
+                <Amount value={remaining} token={escrow.token} />
+              </strong>
             </p>
             <div className="row">
               <label htmlFor={depositInputId} className="sr-only">
-                Amount in XLM
+                Amount in {metadata.symbol}
               </label>
               <input
                 id={depositInputId}
                 type="number"
                 min="0"
-                step="0.0000001"
+                step={metadata.decimals === 0 ? '1' : `0.${'0'.repeat(metadata.decimals - 1)}1`}
                 value={depositInput}
                 onChange={(e) => setDepositInput(e.target.value)}
                 disabled={isBusy}
-                placeholder="Amount in XLM"
-                aria-label="Deposit amount in XLM"
+                placeholder={`Amount in ${metadata.symbol}`}
+                aria-label={`Deposit amount in ${metadata.symbol}`}
                 className="input"
               />
               <button
@@ -409,7 +459,9 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
                 >
                   <span className="onchain-milestone-label small">
                     {ms.title || `Milestone ${i + 1}`}{' '}
-                    <span className="muted">— {xlm(ms.amount)}</span>
+                    <span className="muted">
+                      — <Amount value={ms.amount} token={escrow.token} />
+                    </span>
                     {ms.released && (
                       <span className="onchain-released">(released)</span>
                     )}
@@ -419,7 +471,7 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
                       type="button"
                       onClick={() => handleRelease(i)}
                       disabled={isBusy}
-                      aria-label={`Release milestone ${i + 1}: ${ms.title || ''} (${xlm(ms.amount)})`}
+                      aria-label={`Release milestone ${i + 1}: ${ms.title || ''} (${formatAmountValue(ms.amount, metadata)})`}
                       className="btn btn-secondary btn-sm"
                     >
                       Release

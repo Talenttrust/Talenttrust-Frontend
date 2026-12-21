@@ -5,6 +5,8 @@ import { axe } from 'vitest-axe';
 import { MilestoneTimeline } from './MilestoneTimeline';
 import type { EscrowContract } from '@/lib/api';
 
+const XLM = 10_000_000;
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Fixtures
 // ──────────────────────────────────────────────────────────────────────────────
@@ -17,13 +19,13 @@ function makeContract(overrides: Partial<EscrowContract> = {}): EscrowContract {
     freelancer: 'GFREELANCER',
     token: 'XLM',
     milestones: [
-      { index: 0, title: 'Design', amount: 300, released: false },
-      { index: 1, title: 'Build', amount: 700, released: false },
-      { index: 2, title: 'Deploy', amount: 200, released: false },
+      { index: 0, title: 'Design', amount: 300 * XLM, released: false },
+      { index: 1, title: 'Build', amount: 700 * XLM, released: false },
+      { index: 2, title: 'Deploy', amount: 200 * XLM, released: false },
     ],
-    totalAmount: 1200,
-    fundedAmount: 1200,
-    releasedAmount: 0,
+    totalAmount: 1200 * XLM,
+    fundedAmount: 1200 * XLM,
+    releasedAmount: 0 * XLM,
     status: 'Funded',
     reputationIssued: false,
     ...overrides,
@@ -56,7 +58,7 @@ describe('MilestoneTimeline — rendering', () => {
   it('renders a progressbar with correct aria attributes', () => {
     render(
       <MilestoneTimeline
-        contract={makeContract({ releasedAmount: 300, totalAmount: 1200 })}
+        contract={makeContract({ releasedAmount: 300 * XLM, totalAmount: 1200 * XLM })}
         onRelease={vi.fn()}
       />,
     );
@@ -68,7 +70,7 @@ describe('MilestoneTimeline — rendering', () => {
   });
 
   it('shows 0% progress when nothing is released', () => {
-    render(<MilestoneTimeline contract={makeContract({ releasedAmount: 0 })} onRelease={vi.fn()} />);
+    render(<MilestoneTimeline contract={makeContract({ releasedAmount: 0 * XLM })} onRelease={vi.fn()} />);
     const bar = screen.getByRole('progressbar');
     expect(bar).toHaveAttribute('aria-valuenow', '0');
   });
@@ -77,12 +79,12 @@ describe('MilestoneTimeline — rendering', () => {
     render(
       <MilestoneTimeline
         contract={makeContract({
-          releasedAmount: 1200,
-          fundedAmount: 1200,
+          releasedAmount: 1200 * XLM,
+          fundedAmount: 1200 * XLM,
           milestones: [
-            { index: 0, title: 'Design', amount: 300, released: true },
-            { index: 1, title: 'Build', amount: 700, released: true },
-            { index: 2, title: 'Deploy', amount: 200, released: true },
+            { index: 0, title: 'Design', amount: 300 * XLM, released: true },
+            { index: 1, title: 'Build', amount: 700 * XLM, released: true },
+            { index: 2, title: 'Deploy', amount: 200 * XLM, released: true },
           ],
         })}
         onRelease={vi.fn()}
@@ -103,11 +105,11 @@ describe('MilestoneTimeline — status chips', () => {
       <MilestoneTimeline
         contract={makeContract({
           milestones: [
-            { index: 0, title: 'Design', amount: 300, released: true },
-            { index: 1, title: 'Build', amount: 700, released: false },
-            { index: 2, title: 'Deploy', amount: 200, released: false },
+            { index: 0, title: 'Design', amount: 300 * XLM, released: true },
+            { index: 1, title: 'Build', amount: 700 * XLM, released: false },
+            { index: 2, title: 'Deploy', amount: 200 * XLM, released: false },
           ],
-          releasedAmount: 300,
+          releasedAmount: 300 * XLM,
         })}
         onRelease={vi.fn()}
       />,
@@ -123,7 +125,7 @@ describe('MilestoneTimeline — status chips', () => {
   it('shows "Awaiting funds" when balance is insufficient', () => {
     render(
       <MilestoneTimeline
-        contract={makeContract({ fundedAmount: 100, releasedAmount: 0 })}
+        contract={makeContract({ fundedAmount: 100 * XLM, releasedAmount: 0 * XLM })}
         onRelease={vi.fn()}
       />,
     );
@@ -133,7 +135,7 @@ describe('MilestoneTimeline — status chips', () => {
   it('shows "Locked" for milestones on a non-active contract', () => {
     render(
       <MilestoneTimeline
-        contract={makeContract({ status: 'Disputed', fundedAmount: 1200 })}
+        contract={makeContract({ status: 'Disputed', fundedAmount: 1200 * XLM })}
         onRelease={vi.fn()}
       />,
     );
@@ -181,12 +183,12 @@ describe('MilestoneTimeline — release buttons', () => {
     render(
       <MilestoneTimeline
         contract={makeContract({
-          fundedAmount: 500,
-          releasedAmount: 300,
+          fundedAmount: 500 * XLM,
+          releasedAmount: 300 * XLM,
           milestones: [
-            { index: 0, title: 'Design', amount: 300, released: true },
-            { index: 1, title: 'Build', amount: 700, released: false },
-            { index: 2, title: 'Deploy', amount: 200, released: false },
+            { index: 0, title: 'Design', amount: 300 * XLM, released: true },
+            { index: 1, title: 'Build', amount: 700 * XLM, released: false },
+            { index: 2, title: 'Deploy', amount: 200 * XLM, released: false },
           ],
         })}
         onRelease={onRelease}
@@ -202,11 +204,11 @@ describe('MilestoneTimeline — release buttons', () => {
       <MilestoneTimeline
         contract={makeContract({
           milestones: [
-            { index: 0, title: 'Design', amount: 300, released: true },
-            { index: 1, title: 'Build', amount: 700, released: false },
-            { index: 2, title: 'Deploy', amount: 200, released: false },
+            { index: 0, title: 'Design', amount: 300 * XLM, released: true },
+            { index: 1, title: 'Build', amount: 700 * XLM, released: false },
+            { index: 2, title: 'Deploy', amount: 200 * XLM, released: false },
           ],
-          releasedAmount: 300,
+          releasedAmount: 300 * XLM,
         })}
         onRelease={vi.fn()}
       />,
@@ -217,7 +219,7 @@ describe('MilestoneTimeline — release buttons', () => {
   it('does NOT show a Release button for locked milestones (disputed contract)', () => {
     render(
       <MilestoneTimeline
-        contract={makeContract({ status: 'Disputed', fundedAmount: 1200 })}
+        contract={makeContract({ status: 'Disputed', fundedAmount: 1200 * XLM })}
         onRelease={vi.fn()}
       />,
     );
@@ -227,7 +229,7 @@ describe('MilestoneTimeline — release buttons', () => {
   it('does NOT show a Release button for awaiting-funds milestones', () => {
     render(
       <MilestoneTimeline
-        contract={makeContract({ fundedAmount: 50, releasedAmount: 0 })}
+        contract={makeContract({ fundedAmount: 50 * XLM, releasedAmount: 0 * XLM })}
         onRelease={vi.fn()}
       />,
     );
@@ -275,11 +277,11 @@ describe('MilestoneTimeline — axe accessibility', () => {
     const { container } = render(
       <MilestoneTimeline
         contract={makeContract({
-          releasedAmount: 1200,
+          releasedAmount: 1200 * XLM,
           milestones: [
-            { index: 0, title: 'Design', amount: 300, released: true },
-            { index: 1, title: 'Build', amount: 700, released: true },
-            { index: 2, title: 'Deploy', amount: 200, released: true },
+            { index: 0, title: 'Design', amount: 300 * XLM, released: true },
+            { index: 1, title: 'Build', amount: 700 * XLM, released: true },
+            { index: 2, title: 'Deploy', amount: 200 * XLM, released: true },
           ],
         })}
         onRelease={vi.fn()}
@@ -292,7 +294,7 @@ describe('MilestoneTimeline — axe accessibility', () => {
   it('has no axe violations in the awaiting-funds state', async () => {
     const { container } = render(
       <MilestoneTimeline
-        contract={makeContract({ fundedAmount: 0, releasedAmount: 0 })}
+        contract={makeContract({ fundedAmount: 0 * XLM, releasedAmount: 0 * XLM })}
         onRelease={vi.fn()}
       />,
     );
@@ -303,7 +305,7 @@ describe('MilestoneTimeline — axe accessibility', () => {
   it('has no axe violations in the locked (disputed) state', async () => {
     const { container } = render(
       <MilestoneTimeline
-        contract={makeContract({ status: 'Disputed', fundedAmount: 1200 })}
+        contract={makeContract({ status: 'Disputed', fundedAmount: 1200 * XLM })}
         onRelease={vi.fn()}
       />,
     );
@@ -326,7 +328,7 @@ describe('MilestoneTimeline — axe accessibility', () => {
 
 describe('MilestoneTimeline — edge cases', () => {
   it('handles an empty milestones array gracefully', () => {
-    const contract = makeContract({ milestones: [], totalAmount: 0, fundedAmount: 0, releasedAmount: 0 });
+    const contract = makeContract({ milestones: [], totalAmount: 0 * XLM, fundedAmount: 0 * XLM, releasedAmount: 0 * XLM });
     const { container } = render(<MilestoneTimeline contract={contract} onRelease={vi.fn()} />);
     expect(container).toBeTruthy();
     const bar = screen.getByRole('progressbar');
@@ -338,10 +340,10 @@ describe('MilestoneTimeline — edge cases', () => {
     render(
       <MilestoneTimeline
         contract={makeContract({
-          milestones: [{ index: 0, title: 'Full Payment', amount: 1000, released: false }],
-          totalAmount: 1000,
-          fundedAmount: 1000,
-          releasedAmount: 0,
+          milestones: [{ index: 0, title: 'Full Payment', amount: 1000 * XLM, released: false }],
+          totalAmount: 1000 * XLM,
+          fundedAmount: 1000 * XLM,
+          releasedAmount: 0 * XLM,
         })}
         onRelease={onRelease}
       />,

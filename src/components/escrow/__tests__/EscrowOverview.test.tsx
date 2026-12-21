@@ -18,16 +18,18 @@ vi.mock('next/link', () => ({
 
 import { EscrowOverview } from '../EscrowOverview';
 
+const XLM = 10_000_000;
+
 const contract: EscrowContract = {
   id: 42,
   title: 'Website redesign',
   client: 'GCLIENT',
   freelancer: 'GFREELANCER',
   token: 'XLM',
-  milestones: [{ index: 0, title: 'Design', amount: 100, released: false }],
-  totalAmount: 100,
-  fundedAmount: 100,
-  releasedAmount: 25,
+  milestones: [{ index: 0, title: 'Design', amount: 100 * XLM, released: false }],
+  totalAmount: 100 * XLM,
+  fundedAmount: 100 * XLM,
+  releasedAmount: 25 * XLM,
   status: 'Disputed',
   reputationIssued: false,
   dispute: {
@@ -71,8 +73,8 @@ describe('EscrowOverview', () => {
 
     expect(screen.getByRole('heading', { name: 'Website redesign' })).toBeInTheDocument();
     expect(screen.getByText('Disputed')).toBeInTheDocument();
-    expect(screen.getByText(/100 \/ 100 XLM \(100%\)/)).toBeInTheDocument();
-    expect(screen.getByText(/25 \/ 100 XLM \(25%\)/)).toBeInTheDocument();
+    expect(screen.getByText((_, el) => el?.textContent === '100 XLM / 100 XLM (100%)' && el.tagName === 'STRONG')).toBeInTheDocument();
+    expect(screen.getByText((_, el) => el?.textContent === '25 XLM / 100 XLM (25%)' && el.tagName === 'STRONG')).toBeInTheDocument();
     expect(screen.getByText(/the delivered design did not match the agreed scope/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy client address' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Watch escrow 42' })).toBeInTheDocument();

@@ -7,6 +7,8 @@ import type { EscrowContract } from '@/lib/api';
 import { EscrowDashboard } from '@/components/EscrowDashboard';
 import { escrow } from '@/test/fixtures';
 
+const XLM = 10_000_000;
+
 vi.mock('next/navigation', () => ({
   usePathname: () => '/contracts',
   useRouter: () => ({ replace: vi.fn() }),
@@ -23,11 +25,11 @@ const base = (over: Partial<EscrowContract> = {}) =>
   escrow(7, {
     title: 'Website redesign',
     status: 'Funded',
-    totalAmount: 1000,
-    fundedAmount: 1000,
+    totalAmount: 1000 * XLM,
+    fundedAmount: 1000 * XLM,
     milestones: [
-      { index: 0, title: 'Design', amount: 300, released: false },
-      { index: 1, title: 'Build', amount: 700, released: false },
+      { index: 0, title: 'Design', amount: 300 * XLM, released: false },
+      { index: 1, title: 'Build', amount: 700 * XLM, released: false },
     ],
     ...over,
   });
@@ -66,10 +68,10 @@ describe('EscrowDashboard optimistic actions', () => {
   it('shows a release immediately and keeps the server result', async () => {
     const pending = deferred();
     const released = base({
-      releasedAmount: 300,
+      releasedAmount: 300 * XLM,
       milestones: [
-        { index: 0, title: 'Design', amount: 300, released: true },
-        { index: 1, title: 'Build', amount: 700, released: false },
+        { index: 0, title: 'Design', amount: 300 * XLM, released: true },
+        { index: 1, title: 'Build', amount: 700 * XLM, released: false },
       ],
     });
     await renderWith(() => [base()], () => pending.promise);
@@ -78,12 +80,12 @@ describe('EscrowDashboard optimistic actions', () => {
     await user.click(screen.getByRole('button', { name: /release next milestone for escrow #7/i }));
 
     // Optimistic: released before the server has answered.
-    await waitFor(() => expect(card()).toHaveTextContent('Released 300 / 1000'));
+    await waitFor(() => expect(card()).toHaveTextContent('Released 300 XLM / 1000 XLM'));
     expect(card()).toHaveAttribute('aria-busy', 'true');
 
     pending.resolve(json({ data: released }));
     await waitFor(() => expect(card()).toHaveAttribute('aria-busy', 'false'));
-    expect(card()).toHaveTextContent('Released 300 / 1000');
+    expect(card()).toHaveTextContent('Released 300 XLM / 1000 XLM');
     expect(screen.getByTestId('escrow-live-announcer')).toHaveTextContent('Milestone released');
   });
 
@@ -95,10 +97,10 @@ describe('EscrowDashboard optimistic actions', () => {
       () => {
         if (fail) return Promise.resolve(json({ message: 'Insufficient funds' }, 409));
         state = base({
-          releasedAmount: 300,
+          releasedAmount: 300 * XLM,
           milestones: [
-            { index: 0, title: 'Design', amount: 300, released: true },
-            { index: 1, title: 'Build', amount: 700, released: false },
+            { index: 0, title: 'Design', amount: 300 * XLM, released: true },
+            { index: 1, title: 'Build', amount: 700 * XLM, released: false },
           ],
         });
         return Promise.resolve(json({ data: state }));
@@ -111,19 +113,19 @@ describe('EscrowDashboard optimistic actions', () => {
     const alert = await within(card()).findByRole('alert');
     expect(alert).toHaveAttribute('title', 'Insufficient funds');
     // The optimistic state is dropped when the transition settles.
-    await waitFor(() => expect(card()).toHaveTextContent('Released 0 / 1000'));
+    await waitFor(() => expect(card()).toHaveTextContent('Released 0 XLM / 1000 XLM'));
 
     fail = false;
     await user.click(within(alert).getByRole('button', { name: /retry failed action for escrow #7/i }));
 
     await waitFor(() => expect(within(card()).queryByRole('alert')).not.toBeInTheDocument());
-    expect(card()).toHaveTextContent('Released 300 / 1000');
+    expect(card()).toHaveTextContent('Released 300 XLM / 1000 XLM');
     expect(posts()).toHaveLength(2);
   });
 
   it('funds optimistically', async () => {
     const pending = deferred();
-    await renderWith(() => [base({ status: 'Created', fundedAmount: 0 })], () => pending.promise);
+    await renderWith(() => [base({ status: 'Created', fundedAmount: 0 * XLM })], () => pending.promise);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: /fund 1000 xlm for escrow #7/i }));

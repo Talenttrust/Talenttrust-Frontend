@@ -2,6 +2,8 @@
 
 import { useId } from 'react';
 import type { EscrowContract } from '@/lib/api';
+import { Amount, formatAmountValue } from '@/components/Amount';
+import { useTokenMetadata } from '@/hooks/useTokenMetadata';
 import { milestoneState, type MilestoneStatus } from './milestoneState';
 
 export interface MilestoneTimelineProps {
@@ -62,7 +64,10 @@ export function MilestoneTimeline({
   // Unique per instance: several timelines render on the dashboard at once.
   const headingId = useId();
   const { milestones, totalAmount, releasedAmount, token } = contract;
+  const { metadata } = useTokenMetadata(token);
   const pct = totalAmount > 0 ? Math.round((releasedAmount / totalAmount) * 100) : 0;
+  const formattedReached = formatAmountValue(releasedAmount, metadata);
+  const formattedTotal = formatAmountValue(totalAmount, metadata);
 
   return (
     <section className="mt-timeline" aria-labelledby={headingId}>
@@ -103,7 +108,7 @@ export function MilestoneTimeline({
                   <div className="mt-row">
                     <span className="mt-step-title">{milestone.title}</span>
                     <span className="mt-amount">
-                      {milestone.amount} {token}
+                      <Amount value={milestone.amount} token={token} />
                     </span>
                   </div>
 
@@ -127,11 +132,11 @@ export function MilestoneTimeline({
                       className="mt-release-btn"
                       disabled={busy}
                       onClick={() => onRelease(milestone.index)}
-                      aria-label={`Release "${milestone.title}" (${milestone.amount} ${token})`}
+                      aria-label={`Release "${milestone.title}" (${formatAmountValue(milestone.amount, metadata)})`}
                     >
                       {busy
                         ? 'Releasing…'
-                        : `Release "${milestone.title}" (${milestone.amount} ${token})`}
+                        : `Release "${milestone.title}" (${formatAmountValue(milestone.amount, metadata)})`}
                     </button>
                   )}
                 </div>
@@ -157,11 +162,11 @@ export function MilestoneTimeline({
           <span>
             Released{' '}
             <strong>
-              {releasedAmount} {token}
+              <Amount value={releasedAmount} token={token} />
             </strong>{' '}
             of{' '}
             <strong>
-              {totalAmount} {token}
+              <Amount value={totalAmount} token={token} />
             </strong>
           </span>
           <span className="mt-pct">{pct}%</span>
@@ -172,7 +177,7 @@ export function MilestoneTimeline({
           aria-valuenow={pct}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label={`${pct}% of contract value released`}
+          aria-label={`${pct}% of contract value released (${formattedReached} of ${formattedTotal})`}
           className="mt-progressbar"
         >
           <span className="mt-progressbar-fill" style={{ width: `${pct}%` }} aria-hidden="true" />

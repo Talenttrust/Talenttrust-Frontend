@@ -71,7 +71,7 @@ describe('xlmFromStroops', () => {
   });
 });
 
-import { parseTokenAmount, formatTokenAmount } from './stroops';
+import { parseTokenAmount, formatTokenAmount, formatTokenAmountValue } from './stroops';
 
 describe('parseTokenAmount', () => {
   it('works with 0 decimals (whole units only)', () => {
@@ -133,5 +133,20 @@ describe('formatTokenAmount', () => {
 
   it('trims trailing zeros', () => {
     expect(formatTokenAmount(1_500_000n, 7, 'XLM')).toBe('0.15 XLM');
+  });
+
+  it('keeps the sign for negative amounts', () => {
+    expect(formatTokenAmount(-1_500_000n, 6, 'USDC')).toBe('-1.5 USDC');
+    expect(formatTokenAmount(-5n, 0, 'NFT')).toBe('-5 NFT');
+  });
+});
+
+describe('formatTokenAmountValue', () => {
+  it('formats decimals without the symbol (for deposit input prefill)', () => {
+    expect(formatTokenAmountValue(1_500_000n, 6)).toBe('1.5');
+    expect(formatTokenAmountValue(10_000_000n, 7)).toBe('1');
+    expect(formatTokenAmountValue(5n, 0)).toBe('5');
+    expect(formatTokenAmountValue(1n, 6)).toBe('0.000001');
+    expect(formatTokenAmountValue(-1_500_000n, 6)).toBe('-1.5');
   });
 });

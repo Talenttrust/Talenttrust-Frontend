@@ -6,6 +6,8 @@ import { ToastProvider } from '@/components/toast/ToastProvider';
 import { EscrowDashboard } from '@/components/EscrowDashboard';
 import { escrow } from '@/test/fixtures';
 
+const XLM = 10_000_000;
+
 // The connected wallet is the arbiter, so disputed escrows show the resolution form.
 vi.mock('@/lib/stellar/useIsArbiter', () => ({ useIsArbiter: () => true }));
 
@@ -22,11 +24,11 @@ const reply = (body: unknown, status = 200) =>
 const contract = (over: Partial<EscrowContract> = {}) =>
   escrow(7, {
     title: 'Website redesign',
-    token: 'USDC',
-    totalAmount: 1000,
+    token: 'XLM',
+    totalAmount: 1000 * XLM,
     milestones: [
-      { index: 0, title: 'Design', amount: 300, released: false },
-      { index: 1, title: 'Build', amount: 700, released: false },
+      { index: 0, title: 'Design', amount: 300 * XLM, released: false },
+      { index: 1, title: 'Build', amount: 700 * XLM, released: false },
     ],
     ...over,
   });
@@ -58,7 +60,7 @@ afterEach(() => {
 
 describe('EscrowDashboard toasts', () => {
   it('shows a success toast after a successful release', async () => {
-    await renderWith([contract({ fundedAmount: 1000 })]);
+    await renderWith([contract({ fundedAmount: 1000 * XLM })]);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /release next milestone for escrow #7/i }));
 
@@ -67,7 +69,7 @@ describe('EscrowDashboard toasts', () => {
   });
 
   it('shows an error toast with the API message after a 409', async () => {
-    await renderWith([contract({ fundedAmount: 1000 })], () => reply({ message: 'Milestone already released' }, 409));
+    await renderWith([contract({ fundedAmount: 1000 * XLM })], () => reply({ message: 'Milestone already released' }, 409));
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /release next milestone for escrow #7/i }));
 
@@ -76,7 +78,7 @@ describe('EscrowDashboard toasts', () => {
   });
 
   it('shows an error toast when the action request hits a network error', async () => {
-    await renderWith([contract({ fundedAmount: 1000 })], () => Promise.reject(new TypeError('Failed to fetch')));
+    await renderWith([contract({ fundedAmount: 1000 * XLM })], () => Promise.reject(new TypeError('Failed to fetch')));
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /release next milestone for escrow #7/i }));
 
@@ -97,7 +99,7 @@ describe('EscrowDashboard toasts', () => {
   it('shows a success toast after funding', async () => {
     await renderWith([contract()]);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: /fund 1000 usdc for escrow #7/i }));
+    await user.click(await screen.findByRole('button', { name: /fund 1000 xlm for escrow #7/i }));
 
     // The dashboard's own live region announces the same text, so look inside the toast stack.
     expect(await within(toastStatus()).findByText('Escrow #7 funded')).toBeInTheDocument();
@@ -113,7 +115,7 @@ describe('EscrowDashboard toasts', () => {
   });
 
   it('shows a success toast after resolving a dispute', async () => {
-    await renderWith([contract({ status: 'Disputed', fundedAmount: 1000 })]);
+    await renderWith([contract({ status: 'Disputed', fundedAmount: 1000 * XLM })]);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Review resolution' }));
     await user.click(screen.getByRole('button', { name: 'Confirm resolution' }));
@@ -122,7 +124,7 @@ describe('EscrowDashboard toasts', () => {
   });
 
   it('rates with the star widget, sends the chosen rating and shows the new average', async () => {
-    let list = [contract({ status: 'Completed', fundedAmount: 1000, releasedAmount: 1000, freelancer: 'GFREELANCERYYYY' })];
+    let list = [contract({ status: 'Completed', fundedAmount: 1000 * XLM, releasedAmount: 1000 * XLM, freelancer: 'GFREELANCERYYYY' })];
     fetchMock.mockImplementation((_url: unknown, init?: RequestInit) => {
       if (init?.method === 'POST') {
         list = [{ ...list[0], reputationIssued: true }];
@@ -150,14 +152,14 @@ describe('EscrowDashboard toasts', () => {
   });
 
   it('keeps submit disabled until a star is chosen', async () => {
-    await renderWith([contract({ status: 'Completed', fundedAmount: 1000, releasedAmount: 1000 })]);
+    await renderWith([contract({ status: 'Completed', fundedAmount: 1000 * XLM, releasedAmount: 1000 * XLM })]);
 
     expect(await screen.findByRole('button', { name: 'Submit rating' })).toBeDisabled();
     expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(0);
   });
 
   it('shows a 409 rating error inline and refreshes the list without a success toast', async () => {
-    let list = [contract({ status: 'Completed', fundedAmount: 1000, releasedAmount: 1000 })];
+    let list = [contract({ status: 'Completed', fundedAmount: 1000 * XLM, releasedAmount: 1000 * XLM })];
     fetchMock.mockImplementation((_url: unknown, init?: RequestInit) => {
       if (init?.method === 'POST') {
         list = [{ ...list[0], reputationIssued: true }];
@@ -180,7 +182,7 @@ describe('EscrowDashboard toasts', () => {
   });
 
   it('shows a network error on rating inline', async () => {
-    await renderWith([contract({ status: 'Completed', fundedAmount: 1000, releasedAmount: 1000 })], () =>
+    await renderWith([contract({ status: 'Completed', fundedAmount: 1000 * XLM, releasedAmount: 1000 * XLM })], () =>
       Promise.reject(new TypeError('Failed to fetch')),
     );
     const user = userEvent.setup();
