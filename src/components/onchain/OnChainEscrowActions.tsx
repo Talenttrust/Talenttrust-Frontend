@@ -15,6 +15,7 @@ import { simulateSignSubmit, TxStatus } from '@/lib/stellar/submit';
 import { isTransactionCancelled } from '@/lib/stellar/transaction';
 import { parseContractError } from '@/lib/stellar/errors';
 import { explorerTxUrl } from '@/lib/stellar/config';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
 
 // ── Guard logic (pure, exported for tests) ───────────────────────────────────
 
@@ -114,65 +115,6 @@ function TxProgress({ status, error, txHash }: TxProgressProps) {
   );
 }
 
-// ── CancelDialog ──────────────────────────────────────────────────────────────
-
-type CancelDialogProps = {
-  refundAmount: bigint;
-  onConfirm: () => void;
-  onDismiss: () => void;
-  titleId: string;
-};
-function CancelDialog({ refundAmount, onConfirm, onDismiss, titleId }: CancelDialogProps) {
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onDismiss();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [onDismiss]);
-
-  return (
-    <div
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="onchain-dialog-backdrop"
-    >
-      <div className="confirm onchain-dialog">
-        <div className="confirm-body">
-          <h2 id={titleId} className="confirm-title">
-            Cancel contract?
-          </h2>
-          <p className="confirm-description">
-            This will cancel the contract and refund{' '}
-            <strong aria-label={`${xlm(refundAmount)} will be refunded`}>
-              {xlm(refundAmount)}
-            </strong>{' '}
-            to you.
-          </p>
-          <div className="confirm-actions">
-            <button
-              type="button"
-              onClick={onConfirm}
-              autoFocus
-              className="btn btn-danger"
-            >
-              Confirm cancel
-            </button>
-            <button
-              type="button"
-              onClick={onDismiss}
-              className="btn btn-secondary"
-            >
-              Go back
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Main component ────────────────────────────────────────────────────────────
 
 export type OnChainEscrowActionsProps = { id: number };
@@ -188,10 +130,8 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
   const [txHash, setTxHash] = useState<string | null>(null);
 
   const [depositInput, setDepositInput] = useState('');
-  const [showCancel, setShowCancel] = useState(false);
   const submitController = useRef<AbortController | null>(null);
 
-  const cancelTitleId = useId();
   const depositInputId = useId();
 
   const load = useCallback(async () => {
@@ -274,9 +214,26 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
     runTx(() => buildReleaseTx(id, index, address));
   };
 
-  const handleCancelConfirm = () => {
-    setShowCancel(false);
+// Cancel contract: show shared ConfirmDialog via useConfirm.
+  // If the user confirms, run the cancel transaction.
+  const handleCancel = async () => {
     if (!address) return;
+    const confirmed = await confirm({
+      title: 'Cancel contract?',
+      description: (
+        <>
+          This will cancel the contract and refund{' '}
+          <strong aria-label={`${xlm(refundAmount)} will be refunded`}>
+            {xlm(refundAmount)}
+          </strong>{' '}
+          to you.
+        </>
+      ),
+      tone: 'danger',
+      confirmLabel: 'Confirm cancel',
+      cancelLabel: 'Go back',
+    });
+    if (!confirmed) return;
     runTx(() => buildCancelTx(id, address));
   };
 
@@ -313,15 +270,6 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
 
   return (
     <>
-      {showCancel && (
-        <CancelDialog
-          refundAmount={refundAmount}
-          onConfirm={handleCancelConfirm}
-          onDismiss={() => setShowCancel(false)}
-          titleId={cancelTitleId}
-        />
-      )}
-
       <section
         aria-labelledby="onchain-actions-heading"
         className="card stack onchain-actions"
@@ -436,7 +384,7 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
           <div className="onchain-section">
             <button
               type="button"
-              onClick={() => setShowCancel(true)}
+              onClick={handleCancel}
               disabled={isBusy}
               aria-label="Cancel contract"
               className="btn btn-danger onchain-cancel-btn"
