@@ -103,9 +103,21 @@ export class ApiError extends Error {
 export interface ApiOptions {
   method?: string;
   body?: unknown;
+  headers?: HeadersInit;
   signal?: AbortSignal;
   timeoutMs?: number;
   retries?: number;
+}
+
+export interface ApiResponse<T> {
+  data: T;
+  etag: string | null;
+}
+
+const responseEtags = new Map<string, string>();
+
+export function getResponseEtag(path: string): string | null {
+  return responseEtags.get(path) ?? null;
 }
 
 const DEFAULT_TIMEOUT_MS = 10000;
@@ -206,7 +218,7 @@ function isGet(method: string): boolean {
   return method.toUpperCase() === 'GET';
 }
 
-export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
+export async function apiWithMeta<T>(path: string, init: ApiOptions = {}): Promise<ApiResponse<T>> {
   const method = init.method ?? 'GET';
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxRetries = isGet(method) ? init.retries ?? MAX_RETRIES : 0;
@@ -228,9 +240,13 @@ export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
 
     let res: Response;
     try {
+      const headers = new Headers(init.headers);
+      if (init.body !== undefined && !headers.has('content-type')) {
+        headers.set('content-type', 'application/json');
+      }
       res = await fetch(url, {
         method,
-        headers: init.body !== undefined ? { 'content-type': 'application/json' } : undefined,
+        headers: init.body !== undefined || init.headers !== undefined ? headers : undefined,
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
         cache: 'no-store',
         signal,
@@ -268,8 +284,16 @@ export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
       });
     }
 
-    return data as T;
+    const etag = res.headers.get('etag');
+    if (etag) responseEtags.set(path, etag);
+    else responseEtags.delete(path);
+    return { data: data as T, etag };
   }
+}
+
+export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
+  const { data } = await apiWithMeta<T>(path, init);
+  return data;
 }
 
 /** Unwrap the Reputation that the rate endpoint returns, if present. */
