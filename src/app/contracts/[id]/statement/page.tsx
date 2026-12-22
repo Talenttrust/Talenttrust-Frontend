@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import { getEscrow } from '@/lib/escrowMetadata';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { site, explorerUrl } from '@/lib/site';
@@ -8,8 +8,7 @@ import { buildStatement } from '@/lib/statement';
 import { PrintButton } from '@/components/PrintButton';
 import { StatementDownloads } from '@/components/StatementDownloads';
 import { reconcile } from '@/lib/statementExport';
-
-export const metadata: Metadata = { title: 'Escrow statement' };
+import { parseEscrowIdParam } from '@/lib/routeParams';
 
 async function fetchContract(id: number): Promise<EscrowContract> {
   let payload: unknown;
@@ -28,7 +27,7 @@ async function fetchContract(id: number): Promise<EscrowContract> {
     });
   }
   return parsed.data;
-}
+export { generateMetadata } from '@/lib/escrowMetadata';
 
 function formatDate(value?: string): string {
   if (!value) return '—';
@@ -39,10 +38,12 @@ function formatDate(value?: string): string {
 
 export default async function StatementPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const numericId = Number(id);
-  if (!Number.isInteger(numericId) || numericId <= 0) notFound();
+  const numericId = parseEscrowIdParam(id);
+  if (numericId === null) notFound();
+  if (!Number.isSafeInteger(numericId) || numericId <= 0 || String(numericId) !== id) notFound();
 
-  const contract = await fetchContract(numericId);
+  const contract = await getEscrow(numericId);
+  if (contract === undefined) return <p>Escrow #{numericId} statement is temporarily unavailable.</p>;
 
   const statement = buildStatement(contract);
   const { totals } = statement;
