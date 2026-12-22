@@ -11,6 +11,13 @@ import { site } from '../site';
 import { formatStroopsTrimmed } from './stroops';
 import { stellarConfig } from './config';
 import { parseContractError } from './errors';
+import {
+  formatTtlDays,
+  isStorageTtlLow,
+  ledgersToDays,
+  remainingTtlLedgers,
+  STORAGE_TTL_WARNING_LEDGERS,
+} from './ttl';
 
 /**
  * Validity window (seconds) for transactions built by this module.
@@ -435,6 +442,219 @@ export async function getReviewWindow(id: number): Promise<number> {
   if (typeof native === 'number') return native;
   throw new Error(`Unexpected review window type: ${typeof native}`);
 }
+
+// ── Storage TTL checks ──────────────────────────────────────────────────────
+
+/** Escrow storage variants: `ContractV` (current) and legacy `Contract`. */
+export type EscrowStorageKeyVersion = 'current' | 'legacy';
+
+export type EscrowStorageTtl =
+  | {
+      state: 'ok';
+      key: EscrowStorageKeyVersion;
+      liveUntilLedgerSeq?: number;
+      latestLedger?: number;
+      remainingLedgers?: number;
+      remainingDays?: number;
+    }
+  | {
+      state: 'warning';
+      key: EscrowStorageKeyVersion;
+      liveUntilLedgerSeq: number;
+      latestLedger: number;
+      remainingLedgers: number;
+      remainingDays: number;
+      detail: string;
+    }
+  | { state: 'archived'; detail: string }
+  | { state: 'unavailable'; detail: string };
+
+interface LedgerEntryJson {
+  key?: string;
+  xdr?: string;
+  lastModifiedLedgerSeq?: number;
+  liveUntilLedgerSeq?: number;
+}
+
+interface GetLedgerEntriesResult {
+  entries?: LedgerEntryJson[];
+  latestLedger?: number;
+}
+
+interface JsonRpcResponse<T> {
+  result?: T;
+  error?: { code: number; message: string };
+}
+
+/**
+ * Build the persistent ledger key for an escrow entry.
+ *
+ * Escrows live under `DataKey::ContractV(id)` as a `StoredEscrow` envelope;
+ * older entries under the legacy `DataKey::Contract(id)` key are still read
+ * until the first mutation migrates them. The SDK is imported lazily so
+ * modules that only need TTL checks do not pull it into their initial bundle.
+ */
+export async function escrowStorageLedgerKey(
+  id: number,
+  version: EscrowStorageKeyVersion = 'current',
+): Promise<string> {
+  const { Address, nativeToScVal, xdr } = await import('@stellar/stellar-sdk');
+  const variant = version === 'current' ? 'ContractV' : 'Contract';
+  const key = xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol(variant),
+    nativeToScVal(BigInt(id), { type: 'u64' }),
+  ]);
+  return xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: Address.fromString(CONTRACT_ADDRESS).toScAddress(),
+      key,
+      durability: xdr.ContractDataDurability.persistent,
+    }),
+  ).toXDR('base64');
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  signal?: AbortSignal,
+  timeoutMs = 5000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) controller.abort(signal.reason);
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+/**
+ * Read the persistent ledger entry for an escrow and report its remaining TTL.
+ *
+ * Current `ContractV` entries take precedence; if none is returned, the legacy
+ * `Contract` entry is used. An empty result means the entry is archived or
+ * missing. A TTL below `STORAGE_TTL_WARNING_LEDGERS` returns `warning`.
+ */
+export async function getEscrowStorageTtl(
+  id: number,
+  signal?: AbortSignal,
+  rpcUrl: string = stellarConfig.rpcUrl,
+): Promise<EscrowStorageTtl> {
+  let keys: string[];
+  try {
+    keys = await Promise.all([
+      escrowStorageLedgerKey(id, 'current'),
+      escrowStorageLedgerKey(id, 'legacy'),
+    ]);
+  } catch {
+    return { state: 'unavailable', detail: 'Escrow storage key could not be built' };
+  }
+
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(
+      rpcUrl,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'getLedgerEntries',
+          params: { keys },
+        }),
+      },
+      signal,
+    );
+  } catch (err) {
+    return {
+      state: 'unavailable',
+      detail: err instanceof Error ? err.message : 'Escrow storage check failed',
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      state: 'unavailable',
+      detail: `Escrow storage check failed: HTTP ${response.status}`,
+    };
+  }
+
+  let payload: JsonRpcResponse<GetLedgerEntriesResult>;
+  try {
+    payload = (await response.json()) as JsonRpcResponse<GetLedgerEntriesResult>;
+  } catch {
+    return { state: 'unavailable', detail: 'Escrow storage check returned malformed JSON' };
+  }
+
+  if (payload.error) {
+    return {
+      state: 'unavailable',
+      detail: `Escrow storage check failed: RPC error ${payload.error.code}`,
+    };
+  }
+  if (!payload.result) {
+    return { state: 'unavailable', detail: 'Escrow storage check returned no result' };
+  }
+
+  const entries = Array.isArray(payload.result.entries) ? payload.result.entries : [];
+  const current = entries.find((entry) => entry.key === keys[0]) ?? entries[0];
+  const legacy = entries.find((entry) => entry.key === keys[1]);
+  const entry = current ?? legacy;
+
+  if (!entry?.xdr) {
+    return {
+      state: 'archived',
+      detail: 'Escrow storage entry is archived or missing',
+    };
+  }
+
+  const key: EscrowStorageKeyVersion = entry.key === keys[1] ? 'legacy' : 'current';
+  const liveUntilLedgerSeq = entry.liveUntilLedgerSeq;
+  const latestLedger = payload.result.latestLedger;
+
+  if (typeof liveUntilLedgerSeq !== 'number' || typeof latestLedger !== 'number') {
+    return { state: 'ok', key };
+  }
+
+  const remainingLedgers = remainingTtlLedgers(liveUntilLedgerSeq, latestLedger);
+  if (remainingLedgers <= 0) {
+    return {
+      state: 'archived',
+      detail: 'Escrow storage entry is archived or expired',
+    };
+  }
+
+  if (isStorageTtlLow(remainingLedgers)) {
+    return {
+      state: 'warning',
+      key,
+      liveUntilLedgerSeq,
+      latestLedger,
+      remainingLedgers,
+      remainingDays: ledgersToDays(remainingLedgers),
+      detail: `Escrow storage TTL: ${remainingLedgers} ledgers left (~${formatTtlDays(remainingLedgers)} days)`,
+    };
+  }
+
+  return {
+    state: 'ok',
+    key,
+    liveUntilLedgerSeq,
+    latestLedger,
+    remainingLedgers,
+    remainingDays: ledgersToDays(remainingLedgers),
+  };
+}
+
+// Re-export the shared warning threshold for callers that display it.
+export { STORAGE_TTL_WARNING_LEDGERS };
 
 // ── Utilities ───────────────────────────────────────────────────────────────
 

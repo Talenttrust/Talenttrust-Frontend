@@ -26,6 +26,9 @@ import {
   TX_TIMEOUT_SECONDS,
   decodeEscrow,
   EscrowDecodeError,
+  escrowStorageLedgerKey,
+  getEscrowStorageTtl,
+  STORAGE_TTL_WARNING_LEDGERS,
 } from '../escrow';
 import { simulateRead, NETWORK_PASSPHRASE } from '../rpc';
 import { CONTRACT_ERRORS as sharedNames, escrowErrorMessage } from '../errors';
@@ -214,6 +217,108 @@ const escrowFixture = (overrides: Record<string, unknown> = {}) => {
   }
   return nativeToScVal(fields);
 };
+
+describe('escrow storage TTL', () => {
+  const makeResponse = (body: unknown, status = 200, ok = true): Response =>
+    ({
+      ok,
+      status,
+      json: async () => body,
+    }) as unknown as Response;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('builds the DataKey::ContractV(id) ledger key against known XDR', async () => {
+    expect(await escrowStorageLedgerKey(42, 'current')).toBe(
+      'AAAABgAAAAGyxFaBYbsgi5+Q5i3qNlhTo9tDEWtkkcoR9IKkOTBVOwAAABAAAAABAAAAAgAAAA8AAAAJQ29udHJhY3RWAAAAAAAABQAAAAAAAAAqAAAAAQ==',
+    );
+  });
+
+  it('builds the legacy DataKey::Contract(id) ledger key against known XDR', async () => {
+    expect(await escrowStorageLedgerKey(42, 'legacy')).toBe(
+      'AAAABgAAAAGyxFaBYbsgi5+Q5i3qNlhTo9tDEWtkkcoR9IKkOTBVOwAAABAAAAABAAAAAgAAAA8AAAAIQ29udHJhY3QAAAAFAAAAAAAAACoAAAAB',
+    );
+  });
+
+  it('returns a warning when the escrow TTL is below the threshold', async () => {
+    const currentKey = await escrowStorageLedgerKey(7, 'current');
+    const fetchMock = vi.fn().mockResolvedValue(
+      makeResponse({
+        jsonrpc: '2.0',
+        id: 3,
+        result: {
+          entries: [
+            { key: currentKey, xdr: 'entry-xdr', liveUntilLedgerSeq: 56_000 },
+          ],
+          latestLedger: 55_000,
+        },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await getEscrowStorageTtl(7, undefined, 'https://rpc.example.com');
+
+    expect(result).toMatchObject({
+      state: 'warning',
+      key: 'current',
+      remainingLedgers: 1_000,
+      detail: 'Escrow storage TTL: 1000 ledgers left (~0.1 days)',
+    });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body).toMatchObject({ method: 'getLedgerEntries' });
+    expect(body.params.keys).toEqual([
+      currentKey,
+      await escrowStorageLedgerKey(7, 'legacy'),
+    ]);
+  });
+
+  it('falls back to the legacy Contract key when ContractV is absent', async () => {
+    const legacyKey = await escrowStorageLedgerKey(7, 'legacy');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        makeResponse({
+          jsonrpc: '2.0',
+          id: 3,
+          result: {
+            entries: [
+              { key: legacyKey, xdr: 'entry-xdr', liveUntilLedgerSeq: 55_000 + STORAGE_TTL_WARNING_LEDGERS },
+            ],
+            latestLedger: 55_000,
+          },
+        }),
+      ),
+    );
+
+    const result = await getEscrowStorageTtl(7, undefined, 'https://rpc.example.com');
+
+    expect(result).toMatchObject({
+      state: 'ok',
+      key: 'legacy',
+      remainingLedgers: STORAGE_TTL_WARNING_LEDGERS,
+    });
+  });
+
+  it('reports archived when getLedgerEntries returns no entry', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        makeResponse({
+          jsonrpc: '2.0',
+          id: 3,
+          result: { entries: [], latestLedger: 55_000 },
+        }),
+      ),
+    );
+
+    const result = await getEscrowStorageTtl(7, undefined, 'https://rpc.example.com');
+
+    expect(result.state).toBe('archived');
+  });
+});
 
 describe('decodeEscrow', () => {
   it.each(['Created', 'Funded', 'Completed', 'Cancelled', 'Disputed', 'Resolved'] as const)(

@@ -42,6 +42,8 @@ function wallet(address: string | null = CLIENT) {
 beforeEach(() => {
   vi.restoreAllMocks();
   mockUseIsArbiter.mockReturnValue(false);
+  // Default to a pending check; TTL tests override with a resolved value.
+  vi.spyOn(escrowLib, 'getEscrowStorageTtl').mockReturnValue(new Promise(() => {}));
   wallet();
   // Default: no deadlines published; individual suites override per test.
   vi.spyOn(escrowLib, 'getMilestoneDues').mockResolvedValue([]);
@@ -71,6 +73,39 @@ describe('loading and error states', () => {
     render(<OnChainEscrowActions id={1} />);
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('total_amount')
+    );
+  });
+
+  it('shows an accessible warning when the escrow storage TTL is low', async () => {
+    vi.spyOn(escrowLib, 'getEscrowStorageTtl').mockResolvedValue({
+      state: 'warning',
+      key: 'current',
+      liveUntilLedgerSeq: 101_000,
+      latestLedger: 100_000,
+      remainingLedgers: 1_000,
+      remainingDays: 0.0579,
+      detail: 'Escrow storage TTL: 1000 ledgers left (~0.1 days)',
+    });
+    vi.spyOn(escrowLib, 'getContract').mockResolvedValue({ ...BASE_ESCROW });
+
+    render(<OnChainEscrowActions id={1} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(/storage expires in 1000 ledgers/i),
+    );
+  });
+
+  it('shows an error when the escrow storage entry is archived', async () => {
+    vi.spyOn(escrowLib, 'getEscrowStorageTtl').mockResolvedValue({
+      state: 'archived',
+      detail: 'Escrow storage entry is archived or missing',
+    });
+    vi.spyOn(escrowLib, 'getContract').mockResolvedValue({ ...BASE_ESCROW });
+
+    render(<OnChainEscrowActions id={1} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('storage-ttl-archived')).toHaveTextContent(/archived or missing/i),
     );
   });
 });
