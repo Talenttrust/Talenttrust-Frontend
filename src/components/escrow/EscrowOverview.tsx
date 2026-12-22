@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRef, useState } from 'react';
 import { CopyButton } from '@/components/CopyButton';
 import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -9,7 +10,13 @@ import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { api } from '@/lib/api';
 import { contractKey, isContractsListKey, CONTRACTS_PREFIX } from '@/lib/swr';
 import { useRouter } from 'next/navigation';
+import { useOptionalWallet } from '@/components/wallet/WalletProvider';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { api } from '@/lib/api';
+import { contractKey, isContractsListKey, CONTRACTS_PREFIX } from '@/lib/swr';
+import { useRouter } from 'next/navigation';
 import type { EscrowContract } from '@/lib/api';
+import { EditEscrowDialog } from './EditEscrowDialog';
 
 function percentage(value: number, total: number): number {
   if (total <= 0) return 0;
@@ -68,9 +75,15 @@ function OverviewLoading() {
   );
 }
 
-export function EscrowOverview({ id, walletAddress }: { id: number; walletAddress?: string }) {
-  const { contract, error, isLoading, isValidating, mutate } = useContract(id);
   const router = useRouter();
+export function EscrowOverview({ id, walletAddress }: { id: number; walletAddress?: string }) {
+  const router = useRouter();
+export function EscrowOverview({ id, initialContract }: { id: number; initialContract?: EscrowContract }) {
+  const { contract, error, isLoading, isValidating, mutate } = useContract(id, initialContract);
+  const { contract, etag, error, isLoading, isValidating, mutate } = useContract(id);
+  const wallet = useOptionalWallet();
+  const [editOpen, setEditOpen] = useState(false);
+  const editTriggerRef = useRef<HTMLButtonElement>(null);
 
   if (isLoading || (!contract && !error)) return <OverviewLoading />;
 
@@ -111,6 +124,36 @@ export function EscrowOverview({ id, walletAddress }: { id: number; walletAddres
 
   const disputeOpened = formatDate(contract.dispute?.openedAt ?? contract.disputeOpenedAt ?? contract.disputedAt);
   const disputeResolved = formatDate(contract.dispute?.resolvedAt ?? undefined);
+  const canEdit = contract.status === 'Created' && wallet?.address === contract.client;
+
+  const canWithdraw =
+    walletAddress && contract.client === walletAddress && contract.status === 'Created' && contract.fundedAmount === 0;
+
+  const confirm = useConfirm();
+
+  const handleWithdraw = async () => {
+    const confirmed = await confirm({
+      title: `Withdraw escrow #${contract.id}?`,
+      description: `This will delete escrow #${contract.id} and remove it from both parties' dashboards. This cannot be undone.`,
+      tone: 'danger',
+      confirmLabel: 'Withdraw',
+      cancelLabel: 'Cancel',
+    });
+    if (!confirmed) return;
+
+    try {
+      const response = await api(`/api/v1/contracts/${contract.id}`, {
+        method: 'DELETE',
+      });
+      // Remove from all list caches and clear detail key.
+      await mutate((key) => isContractsListKey(key), undefined, { revalidate: true });
+      await mutate(contractKey(contract.id), null, { revalidate: false });
+      router.push('/contracts');
+    } catch (e) {
+      const error = e instanceof Error ? e : new Error(String(e));
+      throw error;
+    }
+  };
 
   const canWithdraw =
     walletAddress && contract.client === walletAddress && contract.status === 'Created' && contract.fundedAmount === 0;
@@ -152,7 +195,19 @@ export function EscrowOverview({ id, walletAddress }: { id: number; walletAddres
               <span className={`badge badge-${contract.status}`}>{contract.status}</span>
             </p>
           </div>
-          <WatchToggle contract={contract} />
+          <div className="row">
+            {canEdit && (
+              <button
+                ref={editTriggerRef}
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setEditOpen(true)}
+              >
+                Edit escrow
+              </button>
+            )}
+            <WatchToggle contract={contract} />
+          </div>
         </div>
       </div>
 
@@ -232,6 +287,15 @@ export function EscrowOverview({ id, walletAddress }: { id: number; walletAddres
           </button>
         )}
       </nav>
+
+      {editOpen && (
+        <EditEscrowDialog
+          contract={contract}
+          etag={etag}
+          triggerRef={editTriggerRef}
+          onClose={() => setEditOpen(false)}
+        />
+      )}
     </div>
   );
 }
