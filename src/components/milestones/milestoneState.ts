@@ -49,3 +49,14 @@ export function milestoneState(
 
   return 'awaiting-funds';
 }
+
+/**
+ * Returns the Unix timestamp (ms) at which a submitted milestone becomes
+ * claimable by the freelancer.
+ *
+ * @param submittedAt - Unix timestamp in ms when the milestone was submitted
+ * @param windowSecs  - Review window in seconds (from get_review_window)
+ */
+export function claimableAt(submittedAt: number, windowSecs: number): number {
+  return submittedAt + windowSecs * 1000;
+}

@@ -9,6 +9,7 @@ import {
   DEGRADED_THRESHOLD_MS,
   fetchWithTimeout,
 } from './status';
+import { STORAGE_TTL_WARNING_LEDGERS } from './stellar/ttl';
 import { site } from './site';
 
 const CONTRACT_ID = site.contractId;
@@ -428,12 +429,25 @@ function expectedLedgerKey(contractId = CONTRACT_ID): string {
   ).toXDR('base64');
 }
 
-function ledgerEntriesResponse(entryXdr?: string, latestLedger = 55000) {
+function ledgerEntriesResponse(
+  entryXdr?: string,
+  latestLedger = 55000,
+  liveUntilLedgerSeq?: number,
+) {
   return makeResponse({
     jsonrpc: '2.0',
     id: 2,
     result: {
-      entries: entryXdr ? [{ key: 'ignored', xdr: entryXdr, lastModifiedLedgerSeq: 123 }] : [],
+      entries: entryXdr
+        ? [
+            {
+              key: 'ignored',
+              xdr: entryXdr,
+              lastModifiedLedgerSeq: 123,
+              ...(liveUntilLedgerSeq !== undefined ? { liveUntilLedgerSeq } : {}),
+            },
+          ]
+        : [],
       latestLedger,
     },
   });
@@ -475,6 +489,47 @@ describe('checkContract', () => {
 
     expect(result.state).toBe('degraded');
     expect(result.detail).toBe('paused');
+  });
+
+  it('returns degraded with the remaining-ledgers detail below the TTL threshold', async () => {
+    const latestLedger = 55_000;
+    const liveUntilLedgerSeq = latestLedger + 3_000;
+    mockFetch.mockResolvedValueOnce(
+      ledgerEntriesResponse(contractInstanceXdr(false), latestLedger, liveUntilLedgerSeq),
+    );
+
+    const result = await checkContract(RPC_URL);
+
+    expect(result.state).toBe('degraded');
+    expect(result.detail).toBe('instance TTL: 3000 ledgers left (~0.2 days)');
+  });
+
+  it('keeps paused precedence when the TTL is also low', async () => {
+    const latestLedger = 55_000;
+    mockFetch.mockResolvedValueOnce(
+      ledgerEntriesResponse(contractInstanceXdr(true), latestLedger, latestLedger + 100),
+    );
+
+    const result = await checkContract(RPC_URL);
+
+    expect(result.state).toBe('degraded');
+    expect(result.detail).toBe('paused');
+  });
+
+  it('stays operational when the TTL equals the warning threshold', async () => {
+    const latestLedger = 55_000;
+    mockFetch.mockResolvedValueOnce(
+      ledgerEntriesResponse(
+        contractInstanceXdr(false),
+        latestLedger,
+        latestLedger + STORAGE_TTL_WARNING_LEDGERS,
+      ),
+    );
+
+    const result = await checkContract(RPC_URL);
+
+    expect(result.state).toBe('operational');
+    expect(result.detail).toMatch(/verified/);
   });
 
   it('returns down for an invalid contract ID', async () => {
