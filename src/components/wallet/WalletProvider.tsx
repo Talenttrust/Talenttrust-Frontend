@@ -12,12 +12,12 @@ import {
 } from 'react';
 import {
   isInstalled,
-  getAddressSafe,
-  getNetworkPassphrase,
-  requestAccessSafe,
-  isAllowedSafe,
-  signTransactionSafe,
-} from '@/lib/stellar/freighterWallet';
+  isAllowed,
+  getAddress,
+  getNetworkDetails,
+  requestAccess,
+  signTransaction,
+} from '@/lib/stellar/freighter';
 import { expectedPassphrase } from '@/lib/stellar/network';
 import {
   getAuthToken,
@@ -150,14 +150,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const allowed = await isAllowedSafe();
+      const allowed = await isAllowed();
       if (!allowed) {
         dispatch({ type: 'SET_DISCONNECTED' });
         return;
       }
 
-      const address = await getAddressSafe();
-      const passphrase = await getNetworkPassphrase();
+      const address = await getAddress();
+      const { networkPassphrase: passphrase } = await getNetworkDetails();
 
       if (!address) {
         dispatch({ type: 'SET_DISCONNECTED' });
@@ -190,14 +190,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const result = await requestAccessSafe();
+      const result = await requestAccess();
       if (result.error) {
-        dispatch({ type: 'SET_ERROR', message: result.error });
+        dispatch({ type: 'SET_ERROR', message: result.error.message });
         return;
       }
 
       const address = result.address;
-      const passphrase = await getNetworkPassphrase();
+      const { networkPassphrase: passphrase } = await getNetworkDetails();
       if (!passphrase) {
         dispatch({ type: 'SET_NETWORK_UNREADABLE', address });
         return;
@@ -232,14 +232,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [checkWallet]);
 
   const signTx = useCallback(async (xdr: string, networkPassphrase: string): Promise<string> => {
-    const result = await signTransactionSafe(xdr, { networkPassphrase });
-    if (result.error) {
-      throw new Error(result.error);
-    }
-    if (!result.signedXdr) {
-      throw new Error('Freighter did not return a signed transaction.');
-    }
-    return result.signedXdr;
+    return signTransaction(xdr, { networkPassphrase });
   }, []);
 
   useEffect(() => {

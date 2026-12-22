@@ -6,15 +6,15 @@ const WALLET = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 const FREELANCER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC6PV';
 
 const m = vi.hoisted(() => ({
-  getWalletAddress: vi.fn(),
-  getWalletNetworkDetails: vi.fn(),
+  getAddress: vi.fn(),
+  getNetworkDetails: vi.fn(),
   buildCreateContractTx: vi.fn(),
   simulateSignSubmit: vi.fn(),
 }));
 
-vi.mock('@/lib/stellar/createContract/freighter', () => ({
-  getWalletAddress: m.getWalletAddress,
-  getWalletNetworkDetails: m.getWalletNetworkDetails,
+vi.mock('@/lib/stellar/freighter', () => ({
+  getAddress: m.getAddress,
+  getNetworkDetails: m.getNetworkDetails,
 }));
 vi.mock('@/lib/stellar/createContract/escrow', () => ({
   TESTNET_PASSPHRASE: 'Test SDF Network ; September 2015',
@@ -27,8 +27,8 @@ import { OnchainCreateForm } from '../OnchainCreateForm';
 
 beforeEach(() => {
   Object.values(m).forEach((fn) => fn.mockReset());
-  m.getWalletAddress.mockResolvedValue({ address: WALLET });
-  m.getWalletNetworkDetails.mockResolvedValue({ network: 'TESTNET', networkPassphrase: 'Test SDF Network ; September 2015' });
+  m.getAddress.mockResolvedValue(WALLET);
+  m.getNetworkDetails.mockResolvedValue({ network: 'TESTNET', networkPassphrase: 'Test SDF Network ; September 2015' });
   vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
@@ -38,7 +38,7 @@ afterEach(() => {
 
 describe('OnchainCreateForm', () => {
     it('shows error if wallet network is unreadable', async () => {
-      m.getWalletNetworkDetails.mockResolvedValue({ network: '', networkPassphrase: '' });
+      m.getNetworkDetails.mockResolvedValue({ network: '', networkPassphrase: '' });
       render(<OnchainCreateForm />);
       expect(await screen.findByRole('alert')).toHaveTextContent('Could not read wallet network');
       expect(screen.getByRole('button', { name: 'Create on-chain escrow' })).toBeDisabled();
@@ -110,7 +110,7 @@ describe('OnchainCreateForm', () => {
   );
 
   it('blocks signing when the wallet is on the wrong network', async () => {
-    m.getWalletNetworkDetails.mockResolvedValue({ network: 'PUBLIC', networkPassphrase: 'Public Global Stellar Network ; September 2015' });
+    m.getNetworkDetails.mockResolvedValue({ network: 'PUBLIC', networkPassphrase: 'Public Global Stellar Network ; September 2015' });
     render(<OnchainCreateForm />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Wrong network');

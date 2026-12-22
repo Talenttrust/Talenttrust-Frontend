@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useIsArbiter } from '@/lib/stellar/useIsArbiter';
 import { WalletProvider } from '@/components/wallet/WalletProvider';
 import * as adminLib from '@/lib/stellar/admin';
-import * as freighterWallet from '@/lib/stellar/freighterWallet';
 import * as freighter from '@/lib/stellar/freighter';
 import * as network from '@/lib/stellar/network';
 
@@ -32,7 +31,6 @@ vi.mock('@stellar/freighter-api', () => ({
 }));
 
 vi.mock('@/lib/stellar/admin');
-vi.mock('@/lib/stellar/freighterWallet');
 vi.mock('@/lib/stellar/freighter');
 vi.mock('@/lib/stellar/network');
 
@@ -50,10 +48,10 @@ describe('useIsArbiter', () => {
       async (address) => address === ADMIN || address === RESOLVER,
     );
     vi.mocked(network.expectedPassphrase).mockReturnValue('Test SDF Network ; September 2015');
-    vi.mocked(freighterWallet.isInstalled).mockResolvedValue(true);
-    vi.mocked(freighterWallet.isAllowedSafe).mockResolvedValue(false);
-    vi.mocked(freighterWallet.getAddressSafe).mockResolvedValue('');
-    vi.mocked(freighterWallet.getNetworkPassphrase).mockResolvedValue('Test SDF Network ; September 2015');
+    vi.mocked(freighter.isInstalled).mockResolvedValue(true);
+    vi.mocked(freighter.isAllowed).mockResolvedValue(false);
+    vi.mocked(freighter.getAddress).mockResolvedValue('');
+    vi.mocked(freighter.getNetworkDetails).mockResolvedValue({ network: 'TESTNET', networkPassphrase: 'Test SDF Network ; September 2015' });
   });
 
   it('updates arbiter status when account changes in Freighter without reload', async () => {

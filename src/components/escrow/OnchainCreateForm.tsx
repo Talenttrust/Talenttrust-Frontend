@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { stroopsFromXlm, xlmFromStroops, StroopConversionError } from '@/lib/stellar/stroops';
-import { getWalletAddress, getWalletNetworkDetails } from '@/lib/stellar/createContract/freighter';
+import { getAddress, getNetworkDetails } from '@/lib/stellar/freighter';
 import { buildCreateContractTx, TESTNET_PASSPHRASE, XLM_SAC_ID } from '@/lib/stellar/createContract/escrow';
 import { simulateSignSubmit } from '@/lib/stellar/createContract/submit';
 import { isTransactionCancelled } from '@/lib/stellar/transaction';
@@ -62,16 +62,16 @@ export function OnchainCreateForm() {
     (async () => {
       setWalletError(null);
       try {
-        const { address, error: addrErr } = await getWalletAddress();
+        const address = await getAddress();
         if (cancelled) return;
-        if (addrErr || !address) {
+        if (!address) {
           setWalletError('Wallet not connected. Open Freighter and connect to this site.');
           return;
         }
-        const { networkPassphrase, error: netErr } = await getWalletNetworkDetails();
+        const { networkPassphrase, error: netErr } = await getNetworkDetails();
         if (cancelled) return;
         if (netErr || !networkPassphrase) {
-          setWalletError(`Could not read wallet network${netErr ? ': ' + netErr : ''}`);
+          setWalletError(`Could not read wallet network${netErr ? ': ' + netErr.message : ''}`);
           return;
         }
         if (networkPassphrase !== TESTNET_PASSPHRASE) {
