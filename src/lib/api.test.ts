@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { api, ApiError, parseRetryAfter, unwrapContract } from '@/lib/api';
+import { api, ApiError, getRevisions, parseRetryAfter, unwrapContract } from '@/lib/api';
+import { parseRevisionList } from '@/lib/schemas';
+import { api, apiWithMeta, ApiError, parseRetryAfter, unwrapContract } from '@/lib/api';
 
 describe('parseRetryAfter', () => {
   it('returns null for missing or invalid values', () => {
@@ -45,6 +47,18 @@ describe('api client hardening', () => {
   it('returns parsed data on success', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ ok: true })));
     await expect(api('/x')).resolves.toEqual({ ok: true });
+  });
+
+  it('forwards custom headers and returns the response ETag', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }, 200, { ETag: '"v1"' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiWithMeta('/x', { method: 'PATCH', headers: { 'If-Match': '"old"' } })).resolves.toEqual({
+      data: { ok: true },
+      etag: '"v1"',
+    });
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('PATCH');
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('if-match')).toBe('"old"');
   });
 
   it('maps a hung request to kind: timeout', async () => {
@@ -307,6 +321,58 @@ describe('unwrapContract', () => {
     expect(unwrapContract({ data: {} })).toBeNull();
     expect(unwrapContract({ data: { title: 'Missing id' } })).toBeNull();
     expect(unwrapContract({ data: { id: 'invalid-id' } })).toBeNull();
+  });
+});
+
+describe('parseRevisionList', () => {
+  const revision = {
+    revision: 2,
+    at: '2026-01-02T10:00:00.000Z',
+    actor: 'GCLIENT',
+    changes: [
+      { field: 'title', from: 'Old', to: 'New' },
+      {
+        field: 'milestones',
+        from: [{ index: 0, title: 'Design', amount: '100', released: false }],
+        to: [{ index: 0, title: 'Design', amount: '150', released: true }],
+      },
+    ],
+  };
+
+  it('accepts backend revisions with string amounts and an optional actor', () => {
+    expect(parseRevisionList([revision])).toEqual({ ok: true, data: [revision] });
+  });
+
+  it('rejects malformed milestone snapshots with a field path', () => {
+    const invalid = { ...revision, changes: [{ field: 'milestones', from: [{}], to: [] }] };
+    expect(parseRevisionList([invalid])).toMatchObject({
+      ok: false,
+      path: 'data[0].changes[0].from[0].index',
+    });
+  });
+});
+
+describe('getRevisions', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads the bare array from the revisions endpoint', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify([{ revision: 2, at: '2026-01-02T10:00:00.000Z', changes: [] }]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(getRevisions(42)).resolves.toEqual([
+      { revision: 2, at: '2026-01-02T10:00:00.000Z', changes: [] },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/contracts/42/revisions'),
+      expect.anything(),
+    );
   });
 });
 
