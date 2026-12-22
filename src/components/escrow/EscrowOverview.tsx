@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { CopyButton } from '@/components/CopyButton';
+import { AddressBadge } from '@/components/AddressBadge';
 import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { WatchToggle } from '@/components/WatchToggle';
@@ -134,12 +134,16 @@ export function EscrowOverview({ id }: { id: number }) {
         <h2 id="escrow-parties-heading">Parties</h2>
         <dl className="kv">
           <dt>Client</dt>
-          <dd className="mono">
-            {contract.client} <CopyButton value={contract.client} label="Copy client address" />
+          <dd>
+            <AddressBadge address={contract.client} label="Client" copyLabel="Copy client address" />
           </dd>
           <dt>Freelancer</dt>
-          <dd className="mono">
-            {contract.freelancer} <CopyButton value={contract.freelancer} label="Copy freelancer address" />
+          <dd>
+            <AddressBadge
+              address={contract.freelancer}
+              label="Freelancer"
+              copyLabel="Copy freelancer address"
+            />
           </dd>
         </dl>
       </section>
@@ -153,9 +157,12 @@ export function EscrowOverview({ id }: { id: number }) {
           <h2 id="escrow-dispute-heading">Dispute details</h2>
           <dl className="kv">
             <dt>Raised by</dt>
-            <dd className="mono">
-              {contract.dispute.raisedBy}{' '}
-              <CopyButton value={contract.dispute.raisedBy} label="Copy dispute raiser address" />
+            <dd>
+              <AddressBadge
+                address={contract.dispute.raisedBy}
+                label="Dispute raiser"
+                copyLabel="Copy dispute raiser address"
+              />
             </dd>
             {disputeOpened && (
               <>

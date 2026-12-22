@@ -22,6 +22,7 @@ import {
 } from '@/lib/milestoneDue';
 import { simulateSignSubmit, TxStatus } from '@/lib/stellar/submit';
 import MilestoneDueEditor from './MilestoneDueEditor';
+import { AddressBadge } from '@/components/AddressBadge';
 import { isTransactionCancelled } from '@/lib/stellar/transaction';
 import { parseContractError } from '@/lib/stellar/errors';
 import { explorerTxUrl } from '@/lib/stellar/config';
@@ -278,6 +279,78 @@ function ReclaimDialog({
   );
 }
 
+// ── PartyDialog (fund / release verification) ────────────────────────────────
+
+type PartyDialogProps = {
+  titleId: string;
+  heading: string;
+  description: React.ReactNode;
+  confirmLabel: string;
+  counterpartyAddress: string;
+  counterpartyLabel: string;
+  onConfirm: () => void;
+  onDismiss: () => void;
+};
+/**
+ * Shared confirmation shell for money-moving actions. It always shows the
+ * counterparty's AddressBadge — identicon plus expandable full address — so a
+ * poisoned lookalike is caught before funds move.
+ */
+function PartyDialog({
+  titleId,
+  heading,
+  description,
+  confirmLabel,
+  counterpartyAddress,
+  counterpartyLabel,
+  onConfirm,
+  onDismiss,
+}: PartyDialogProps) {
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onDismiss();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onDismiss]);
+
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      className="onchain-dialog-backdrop"
+    >
+      <div className="confirm onchain-dialog">
+        <div className="confirm-body">
+          <h2 id={titleId} className="confirm-title">
+            {heading}
+          </h2>
+          <p className="confirm-description">{description}</p>
+          <p className="confirm-description">
+            Verify the {counterpartyLabel.toLowerCase()} receiving the funds:
+          </p>
+          <p className="onchain-counterparty">
+            <AddressBadge
+              address={counterpartyAddress}
+              label={counterpartyLabel}
+              copyLabel={`Copy ${counterpartyLabel.toLowerCase()} address`}
+            />
+          </p>
+          <div className="confirm-actions">
+            <button type="button" onClick={onConfirm} autoFocus className="btn btn-primary">
+              {confirmLabel}
+            </button>
+            <button type="button" onClick={onDismiss} className="btn btn-secondary">
+              Go back
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export type OnChainEscrowActionsProps = { id: number };
@@ -297,10 +370,15 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
   const [depositInput, setDepositInput] = useState('');
   const [showCancel, setShowCancel] = useState(false);
   const [reclaimIndex, setReclaimIndex] = useState<number | null>(null);
+  /** Money-moving confirmations: fund intent and release intent per milestone. */
+  const [confirmFund, setConfirmFund] = useState(false);
+  const [releaseIndex, setReleaseIndex] = useState<number | null>(null);
   const submitController = useRef<AbortController | null>(null);
 
   const cancelTitleId = useId();
   const reclaimTitleId = useId();
+  const fundTitleId = useId();
+  const releaseTitleId = useId();
   const depositInputId = useId();
 
   const load = useCallback(async () => {
@@ -385,12 +463,20 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
       setTxError(`Amount exceeds remaining: ${xlm(remaining)}.`);
       return;
     }
-    runTx(() => buildDepositTx(id, stroops, address));
+    // Validation passed — open the confirmation dialog.
+    setConfirmFund(true);
   };
 
   const handleRelease = (index: number) => {
     if (!address) return;
     runTx(() => buildReleaseTx(id, index, address));
+  };
+
+  const handleReleaseConfirm = () => {
+    const index = releaseIndex;
+    setReleaseIndex(null);
+    if (index === null) return;
+    handleRelease(index);
   };
 
   const handleCancelConfirm = () => {
@@ -409,6 +495,14 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
     setReclaimIndex(null);
     if (index === null || !address) return;
     runTx(() => buildReclaimOverdueTx(id, index, address));
+  };
+
+  const handleFundConfirm = () => {
+    setConfirmFund(false);
+    if (!address || !escrow) return;
+    const xlmVal = parseFloat(depositInput);
+    const stroops = BigInt(Math.round(xlmVal * 10_000_000));
+    runTx(() => buildDepositTx(id, stroops, address));
   };
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -465,6 +559,42 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
         />
       )}
 
+      {confirmFund && (
+        <PartyDialog
+          titleId={fundTitleId}
+          heading="Fund contract?"
+          description={
+            <>
+              This deposits <strong>{xlm(remaining)}</strong> into escrow for contract #{id}.
+            </>
+          }
+          confirmLabel="Confirm fund"
+          counterpartyAddress={escrow.freelancer}
+          counterpartyLabel="Freelancer"
+          onConfirm={handleFundConfirm}
+          onDismiss={() => setConfirmFund(false)}
+        />
+      )}
+
+      {releaseIndex !== null && escrow.milestones[releaseIndex] && (
+        <PartyDialog
+          titleId={releaseTitleId}
+          heading={`Release milestone ${releaseIndex + 1}?`}
+          description={
+            <>
+              This releases{' '}
+              <strong>{xlm(escrow.milestones[releaseIndex].amount)}</strong> for{' '}
+              {escrow.milestones[releaseIndex].title || `Milestone ${releaseIndex + 1}`}.
+            </>
+          }
+          confirmLabel="Confirm release"
+          counterpartyAddress={escrow.freelancer}
+          counterpartyLabel="Freelancer"
+          onConfirm={handleReleaseConfirm}
+          onDismiss={() => setReleaseIndex(null)}
+        />
+      )}
+
       <section
         aria-labelledby="onchain-actions-heading"
         className="card stack onchain-actions"
@@ -493,6 +623,26 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
             <div>
               <dt className="muted">Released</dt>
               <dd>{xlm(escrow.releasedAmount)}</dd>
+            </div>
+            <div>
+              <dt className="muted">Client</dt>
+              <dd>
+                <AddressBadge
+                  address={escrow.client}
+                  label="Client"
+                  copyLabel="Copy client address"
+                />
+              </dd>
+            </div>
+            <div>
+              <dt className="muted">Freelancer</dt>
+              <dd>
+                <AddressBadge
+                  address={escrow.freelancer}
+                  label="Freelancer"
+                  copyLabel="Copy freelancer address"
+                />
+              </dd>
             </div>
           </dl>
         </div>
@@ -586,7 +736,7 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
                     {guards.canReleaseMilestone(i) && (
                       <button
                         type="button"
-                        onClick={() => handleRelease(i)}
+                        onClick={() => setReleaseIndex(i)}
                         disabled={isBusy}
                         aria-label={`Release milestone ${i + 1}: ${ms.title || ''} (${xlm(ms.amount)})`}
                         className="btn btn-secondary btn-sm"

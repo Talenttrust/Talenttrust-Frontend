@@ -10,7 +10,7 @@
  *     → simulateSignSubmit (submit.ts) → fake RPC + fake Freighter
  */
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import OnChainEscrowActions from '../OnChainEscrowActions';
 import { useWallet } from '@/components/wallet/WalletProvider';
@@ -108,6 +108,15 @@ async function renderAndLoad() {
   return screen.findByRole('button', { name: /release milestone 1/i });
 }
 
+/** Click Release then confirm through the new verification dialog. */
+async function clickReleaseAndConfirm() {
+  const releaseButton = await renderAndLoad();
+  fireEvent.click(releaseButton);
+  // The confirm dialog shows the counterparty badge; click through it.
+  const dialog = await screen.findByRole('alertdialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: /confirm release/i }));
+}
+
 describe('on-chain actions flow (fake RPC + fake Freighter)', () => {
   it(
     'release: runs build → simulate → sign → submit → poll, shows progress labels in order, and links the confirmed tx',
@@ -124,6 +133,9 @@ describe('on-chain actions flow (fake RPC + fake Freighter)', () => {
 
       const releaseButton = await renderAndLoad();
       fireEvent.click(releaseButton);
+      // Confirm through the verification dialog.
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: /confirm release/i }));
 
       expect(
         await screen.findByText('Simulating transaction…')
@@ -173,8 +185,7 @@ describe('on-chain actions flow (fake RPC + fake Freighter)', () => {
   it('simulation error: shows the mapped contract error and never reaches the wallet', async () => {
     installFake({ actionSimulateError: 'Error(Contract, #10)' });
 
-    const releaseButton = await renderAndLoad();
-    fireEvent.click(releaseButton);
+    await clickReleaseAndConfirm();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(escrowErrorMessage(10)!);
     expect(fake.calls).not.toContain('signTransaction');
@@ -186,8 +197,7 @@ describe('on-chain actions flow (fake RPC + fake Freighter)', () => {
       signRejection: new Error('User cancelled the signature request'),
     });
 
-    const releaseButton = await renderAndLoad();
-    fireEvent.click(releaseButton);
+    await clickReleaseAndConfirm();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Signature rejected: you cancelled the request in your wallet.'
@@ -211,6 +221,11 @@ describe('on-chain actions flow (fake RPC + fake Freighter)', () => {
 
       await act(async () => {
         fireEvent.click(releaseButton);
+      });
+      // Confirm through the verification dialog before advancing timers.
+      const dialog = screen.getByRole('alertdialog');
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole('button', { name: /confirm release/i }));
       });
       // Drive the poll loop past its 30 s deadline.
       await act(async () => {

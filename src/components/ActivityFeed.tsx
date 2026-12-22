@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { site } from '@/lib/site';
+import { AddressBadge } from '@/components/AddressBadge';
 import type { ActivityEventType } from '@/lib/stellar/events';
 
 export const ACTIVITY_POLL_MS = 30_000;
@@ -25,6 +26,8 @@ interface FeedItem {
   closedAt: string;
   txHash: string;
   sentence: string;
+  /** Full counterparty addresses mentioned by the event, for badges. */
+  actors: string[];
 }
 
 type Status = 'loading' | 'ready' | 'error';
@@ -36,7 +39,7 @@ interface LoadFeedResult {
 
 // The SDK is loaded lazily so the feed never adds to the landing page's initial bundle.
 async function loadFeedItems(cursor?: string): Promise<LoadFeedResult> {
-  const { fetchEventsSince, describeEvent, isCursorError } = await import('@/lib/stellar/events');
+  const { fetchEventsSince, describeEvent, eventActors, isCursorError } = await import('@/lib/stellar/events');
   let result;
   try {
     result = await fetchEventsSince({ cursor, limit: MAX_ITEMS });
@@ -56,6 +59,7 @@ async function loadFeedItems(cursor?: string): Promise<LoadFeedResult> {
       closedAt: e.closedAt,
       txHash: e.txHash,
       sentence: describeEvent(e),
+      actors: eventActors(e),
     })),
     cursor: result.cursor,
   };
@@ -255,6 +259,13 @@ export function ActivityFeed({ pollIntervalMs = ACTIVITY_POLL_MS }: { pollInterv
           {visibleItems.map((item) => (
             <li key={item.key} className={fresh.has(item.key) ? 'activity-item activity-new' : 'activity-item'}>
               <p className="activity-sentence">{item.sentence}</p>
+              {item.actors.length > 0 && (
+                <p className="activity-actors">
+                  {item.actors.map((actor) => (
+                    <AddressBadge key={`${item.key}-${actor}`} address={actor} />
+                  ))}
+                </p>
+              )}
               <p className="activity-meta">
                 <time dateTime={item.closedAt} title={new Date(item.closedAt).toLocaleString()}>
                   {formatRelativeTime(item.closedAt, now)}

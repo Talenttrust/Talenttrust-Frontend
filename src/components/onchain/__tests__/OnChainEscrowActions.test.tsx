@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import OnChainEscrowActions from '../OnChainEscrowActions';
 import * as escrowLib from '@/lib/stellar/escrow';
@@ -123,6 +123,16 @@ describe('success path', () => {
     render(<OnChainEscrowActions id={1} />);
     await waitFor(() => screen.getByRole('button', { name: /fund contract/i }));
     fireEvent.click(screen.getByRole('button', { name: /fund contract/i }));
+
+    // Verification affordance: full counterparty address is exposed in the dialog.
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Fund contract?');
+    expect(dialog).toHaveTextContent(FREELANCER);
+    // The dialog contains its own Show full address toggle.
+    const { getByRole: withinDialog } = within(dialog);
+    expect(withinDialog('button', { name: /show full address/i })).toBeInTheDocument();
+
+    fireEvent.click(withinDialog('button', { name: /confirm fund/i }));
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(/confirmed/i)
     );
@@ -190,9 +200,12 @@ describe('failure states', () => {
     });
   });
 
-  async function clickFund() {
+  async function clickFundAndConfirm() {
     await waitFor(() => screen.getByRole('button', { name: /fund contract/i }));
     fireEvent.click(screen.getByRole('button', { name: /fund contract/i }));
+    // The fund dialog shows the counterparty before any RPC is called.
+    await waitFor(() => screen.getByRole('alertdialog'));
+    fireEvent.click(screen.getByRole('button', { name: /confirm fund/i }));
   }
 
   it('shows error for InvalidStatus (code 10)', async () => {
@@ -200,7 +213,7 @@ describe('failure states', () => {
       .spyOn(submitLib, 'simulateSignSubmit')
       .mockRejectedValue(new Error('InvalidStatus'));
     render(<OnChainEscrowActions id={1} />);
-    await clickFund();
+    await clickFundAndConfirm();
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(escrowErrorMessage(10)!)
     );
@@ -211,7 +224,7 @@ describe('failure states', () => {
       .spyOn(submitLib, 'simulateSignSubmit')
       .mockRejectedValue(new Error('MilestoneAlreadyReleased'));
     render(<OnChainEscrowActions id={1} />);
-    await clickFund();
+    await clickFundAndConfirm();
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(escrowErrorMessage(12)!)
     );
@@ -222,7 +235,7 @@ describe('failure states', () => {
       .spyOn(submitLib, 'simulateSignSubmit')
       .mockRejectedValue(new Error('InsufficientFunds'));
     render(<OnChainEscrowActions id={1} />);
-    await clickFund();
+    await clickFundAndConfirm();
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(escrowErrorMessage(13)!)
     );
@@ -233,7 +246,7 @@ describe('failure states', () => {
       .spyOn(submitLib, 'simulateSignSubmit')
       .mockRejectedValue(new Error('Transaction cancelled by user.'));
     render(<OnChainEscrowActions id={1} />);
-    await clickFund();
+    await clickFundAndConfirm();
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('Signature rejected: you cancelled the request in your wallet.')
     );
@@ -244,7 +257,7 @@ describe('failure states', () => {
       .spyOn(submitLib, 'simulateSignSubmit')
       .mockRejectedValue(new Error('RPC timeout'));
     render(<OnChainEscrowActions id={1} />);
-    await clickFund();
+    await clickFundAndConfirm();
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('RPC timeout')
     );
@@ -257,7 +270,7 @@ describe('failure states', () => {
   ])('shows the shared message for %s', async (message) => {
     vi.spyOn(submitLib, 'simulateSignSubmit').mockRejectedValue(new Error(message));
     render(<OnChainEscrowActions id={1} />);
-    await clickFund();
+    await clickFundAndConfirm();
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(escrowErrorMessage(3)!),
     );
@@ -267,7 +280,7 @@ describe('failure states', () => {
     vi.spyOn(submitLib, 'simulateSignSubmit')
       .mockRejectedValue(new Error(escrowErrorMessage(13)));
     render(<OnChainEscrowActions id={1} />);
-    await clickFund();
+    await clickFundAndConfirm();
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(escrowErrorMessage(13)!),
     );
@@ -277,9 +290,9 @@ describe('failure states', () => {
   it('shows error for zero deposit amount', async () => {
     render(<OnChainEscrowActions id={1} />);
     await waitFor(() => screen.getByRole('spinbutton', { name: /deposit amount/i }));
-    fireEvent.change(screen.getByRole('spinbutton', { name: /deposit amount/i }), {
-      target: { value: '0' },
-    });
+    const input = screen.getByRole('spinbutton', { name: /deposit amount/i });
+    fireEvent.change(input, { target: { value: '0' } });
+    await waitFor(() => expect(input).toHaveValue(0));
     fireEvent.click(screen.getByRole('button', { name: /fund contract/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/valid amount/i);
   });
@@ -287,9 +300,9 @@ describe('failure states', () => {
   it('shows error when deposit exceeds remaining', async () => {
     render(<OnChainEscrowActions id={1} />);
     await waitFor(() => screen.getByRole('spinbutton', { name: /deposit amount/i }));
-    fireEvent.change(screen.getByRole('spinbutton', { name: /deposit amount/i }), {
-      target: { value: '999' },
-    });
+    const input = screen.getByRole('spinbutton', { name: /deposit amount/i });
+    fireEvent.change(input, { target: { value: '999' } });
+    await waitFor(() => expect(input).toHaveValue(999));
     fireEvent.click(screen.getByRole('button', { name: /fund contract/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/exceeds remaining/i);
   });
@@ -336,6 +349,12 @@ describe('Funded escrow with milestones', () => {
     render(<OnChainEscrowActions id={1} />);
     await waitFor(() => screen.getByRole('button', { name: /release milestone 1/i }));
     fireEvent.click(screen.getByRole('button', { name: /release milestone 1/i }));
+
+    // Release confirmation shows the counterparty address.
+    await waitFor(() => screen.getByRole('alertdialog'));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Release milestone 1?');
+    fireEvent.click(screen.getByRole('button', { name: /confirm release/i }));
+
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(/confirmed/i)
     );
@@ -467,7 +486,6 @@ describe('due dates and overdue reclaim', () => {
     await renderLoaded();
     fireEvent.click(screen.getByRole('button', { name: /reclaim overdue milestone 1: design/i }));
     fireEvent.click(screen.getByRole('button', { name: /confirm reclaim/i }));
-
     await waitFor(() =>
       expect(escrowLib.buildReclaimOverdueTx).toHaveBeenCalledWith(1, 0, CLIENT),
     );

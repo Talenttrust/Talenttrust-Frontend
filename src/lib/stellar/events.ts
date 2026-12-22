@@ -129,6 +129,23 @@ export function shortAddress(address: string): string {
   return address.length > 12 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address;
 }
 
+/**
+ * Full counterparty addresses carried by an event, for identicon badges.
+ * Sentence text stays truncated; the feed renders the verification affordance.
+ */
+export function eventActors(event: ActivityEvent): string[] {
+  switch (event.type) {
+    case 'created':
+      return [event.client, event.freelancer];
+    case 'dispute':
+      return [event.caller];
+    case 'rep':
+      return [event.freelancer];
+    default:
+      return [];
+  }
+}
+
 /** Human sentence for an event, e.g. "Escrow #4 funded with 150 XLM". */
 export function describeEvent(event: ActivityEvent): string {
   switch (event.type) {
