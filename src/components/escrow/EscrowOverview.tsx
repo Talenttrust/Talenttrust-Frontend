@@ -6,6 +6,7 @@ import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { WatchToggle } from '@/components/WatchToggle';
 import { useContract } from '@/hooks/useContracts';
+import { useEscrowStream } from '@/hooks/useEscrowStream';
 import type { EscrowContract } from '@/lib/api';
 
 function percentage(value: number, total: number): number {
@@ -68,6 +69,7 @@ function OverviewLoading() {
 
 export function EscrowOverview({ id }: { id: number }) {
   const { contract, error, isLoading, isValidating, mutate } = useContract(id);
+  const streamStatus = useEscrowStream(contract ? id : null);
 
   if (isLoading || (!contract && !error)) return <OverviewLoading />;
 
@@ -116,8 +118,15 @@ export function EscrowOverview({ id }: { id: number }) {
           <div>
             <p className="eyebrow">Escrow #{contract.id}</p>
             <h1>{contract.title}</h1>
-            <p>
+            <p className="row" style={{ gap: 8, alignItems: 'center' }}>
               <span className={`badge badge-${contract.status}`}>{contract.status}</span>
+              <span role="status" aria-live="polite" className="stream-status">
+                {streamStatus === 'live' ? (
+                  <span className="badge badge-Funded">Live</span>
+                ) : streamStatus === 'reconnecting' ? (
+                  <span className="badge badge-Disputed">Reconnecting</span>
+                ) : null}
+              </span>
             </p>
           </div>
           <WatchToggle contract={contract} />
