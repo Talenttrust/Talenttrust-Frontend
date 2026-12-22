@@ -4,14 +4,24 @@ import React, { useEffect, useState, useCallback, useId, useRef } from 'react';
 import { useWallet } from '@/components/wallet/WalletProvider';
 import {
   getContract,
+  getMilestoneDues,
   buildDepositTx,
   buildReleaseTx,
+  buildSetMilestoneDueTx,
+  buildReclaimOverdueTx,
   buildCancelTx,
   formatStroops,
   ContractStatus,
   OnChainEscrow,
 } from '@/lib/stellar/escrow';
+import {
+  dueState,
+  formatDueAbsolute,
+  formatDueRelative,
+  type MilestoneDue,
+} from '@/lib/milestoneDue';
 import { simulateSignSubmit, TxStatus } from '@/lib/stellar/submit';
+import MilestoneDueEditor from './MilestoneDueEditor';
 import { isTransactionCancelled } from '@/lib/stellar/transaction';
 import { parseContractError } from '@/lib/stellar/errors';
 import { explorerTxUrl } from '@/lib/stellar/config';
@@ -22,14 +32,26 @@ export type ActionGuards = {
   canFund: boolean;
   canReleaseMilestone: (index: number) => boolean;
   canCancel: boolean;
+  /** The client may replace the whole deadline vector (Created or Funded). */
+  canSetDue: boolean;
+  /** True for an unreleased milestone whose deadline has passed. */
+  canReclaimMilestone: (index: number) => boolean;
 };
 
 export function computeGuards(
   escrow: OnChainEscrow | null,
-  callerAddress: string | null
+  callerAddress: string | null,
+  dues: MilestoneDue[] = [],
+  now: number = Date.now(),
 ): ActionGuards {
   if (!escrow || !callerAddress) {
-    return { canFund: false, canReleaseMilestone: () => false, canCancel: false };
+    return {
+      canFund: false,
+      canReleaseMilestone: () => false,
+      canCancel: false,
+      canSetDue: false,
+      canReclaimMilestone: () => false,
+    };
   }
   const isClient =
     escrow.client.toLowerCase() === callerAddress.toLowerCase();
@@ -42,6 +64,11 @@ export function computeGuards(
     escrow.status === 'Resolved';
 
   const remaining = escrow.totalAmount - escrow.fundedAmount;
+  const available = escrow.fundedAmount - escrow.releasedAmount;
+  const isOverdue = (i: number) => {
+    const due = dues[i];
+    return typeof due === 'number' && now >= due * 1000;
+  };
 
   return {
     canFund: isClient && (isCreated || isFunded) && remaining > 0n && !isTerminal,
@@ -49,10 +76,16 @@ export function computeGuards(
       if (!isClient || !isFunded || isTerminal) return false;
       const ms = escrow.milestones[i];
       if (!ms || ms.released) return false;
-      const available = escrow.fundedAmount - escrow.releasedAmount;
       return available >= ms.amount;
     },
     canCancel: isClient && (isCreated || isFunded) && !isTerminal,
+    canSetDue: isClient && (isCreated || isFunded) && !isTerminal && escrow.milestones.length > 0,
+    canReclaimMilestone: (i: number) => {
+      if (!isClient || !isFunded || isTerminal) return false;
+      const ms = escrow.milestones[i];
+      if (!ms || ms.released) return false;
+      return isOverdue(i) && available >= ms.amount;
+    },
   };
 }
 
@@ -173,6 +206,78 @@ function CancelDialog({ refundAmount, onConfirm, onDismiss, titleId }: CancelDia
   );
 }
 
+// ── ReclaimDialog ─────────────────────────────────────────────────────────────
+
+type ReclaimDialogProps = {
+  milestoneTitle: string;
+  milestoneIndex: number;
+  amount: bigint;
+  dueAt: number;
+  onConfirm: () => void;
+  onDismiss: () => void;
+  titleId: string;
+};
+function ReclaimDialog({
+  milestoneTitle,
+  milestoneIndex,
+  amount,
+  dueAt,
+  onConfirm,
+  onDismiss,
+  titleId,
+}: ReclaimDialogProps) {
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onDismiss();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onDismiss]);
+
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      className="onchain-dialog-backdrop"
+    >
+      <div className="confirm onchain-dialog">
+        <div className="confirm-body">
+          <h2 id={titleId} className="confirm-title">
+            Reclaim overdue milestone {milestoneIndex + 1}?
+          </h2>
+          <p className="confirm-description">
+            The deadline for{' '}
+            <strong>{milestoneTitle || `Milestone ${milestoneIndex + 1}`}</strong>{' '}
+            passed on {formatDueAbsolute(dueAt)}. Confirming reclaims{' '}
+            <strong aria-label={`${xlm(amount)} will be returned to you`}>
+              {xlm(amount)}
+            </strong>{' '}
+            from escrow back to you.
+          </p>
+          <div className="confirm-actions">
+            <button
+              type="button"
+              onClick={onConfirm}
+              autoFocus
+              className="btn btn-danger"
+            >
+              Confirm reclaim
+            </button>
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="btn btn-secondary"
+            >
+              Go back
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export type OnChainEscrowActionsProps = { id: number };
@@ -180,8 +285,10 @@ export type OnChainEscrowActionsProps = { id: number };
 export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) {
   const { address } = useWallet();
   const [escrow, setEscrow] = useState<OnChainEscrow | null>(null);
+  const [dues, setDues] = useState<MilestoneDue[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [txStatus, setTxStatus] = useState<TxStatus>('idle');
   const [txError, setTxError] = useState<string | null>(null);
@@ -189,9 +296,11 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
 
   const [depositInput, setDepositInput] = useState('');
   const [showCancel, setShowCancel] = useState(false);
+  const [reclaimIndex, setReclaimIndex] = useState<number | null>(null);
   const submitController = useRef<AbortController | null>(null);
 
   const cancelTitleId = useId();
+  const reclaimTitleId = useId();
   const depositInputId = useId();
 
   const load = useCallback(async () => {
@@ -200,16 +309,26 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
     try {
       const data = await getContract(id);
       setEscrow(data);
+      // A failed deadline read must never break the contract view: the
+      // milestone simply renders without a due chip until the next refresh.
+      setDues(await getMilestoneDues(id, data.milestones.length).catch(() => []));
       const remaining = data.totalAmount - data.fundedAmount;
       if (remaining > 0n) setDepositInput(formatStroops(remaining));
     } catch (err) {
       setLoadError(parseContractError(err));
     } finally {
       setLoading(false);
+      setNowMs(Date.now());
     }
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Keep overdue badges honest without a manual refresh.
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(
     () => () => {
@@ -218,7 +337,7 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
     [],
   );
 
-  const guards = computeGuards(escrow, address ?? null);
+  const guards = computeGuards(escrow, address ?? null, dues, nowMs);
   const isClient =
     escrow ? (address ?? '').toLowerCase() === escrow.client.toLowerCase() : false;
 
@@ -280,6 +399,18 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
     runTx(() => buildCancelTx(id, address));
   };
 
+  const handleSaveDues = (values: MilestoneDue[]) => {
+    if (!address) return;
+    runTx(() => buildSetMilestoneDueTx(id, values, address));
+  };
+
+  const handleReclaimConfirm = () => {
+    const index = reclaimIndex;
+    setReclaimIndex(null);
+    if (index === null || !address) return;
+    runTx(() => buildReclaimOverdueTx(id, index, address));
+  };
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   if (loading) {
@@ -319,6 +450,18 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
           onConfirm={handleCancelConfirm}
           onDismiss={() => setShowCancel(false)}
           titleId={cancelTitleId}
+        />
+      )}
+
+      {reclaimIndex !== null && escrow.milestones[reclaimIndex] && typeof dues[reclaimIndex] === 'number' && (
+        <ReclaimDialog
+          milestoneTitle={escrow.milestones[reclaimIndex].title}
+          milestoneIndex={reclaimIndex}
+          amount={escrow.milestones[reclaimIndex].amount}
+          dueAt={dues[reclaimIndex] as number}
+          onConfirm={handleReclaimConfirm}
+          onDismiss={() => setReclaimIndex(null)}
+          titleId={reclaimTitleId}
         />
       )}
 
@@ -397,36 +540,74 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
           </div>
         )}
 
+        {/* Milestone due dates (client only, all-or-nothing vector) */}
+        {guards.canSetDue && (
+          <div className="onchain-section stack">
+            <h3>Milestone due dates</h3>
+            <MilestoneDueEditor
+              milestones={escrow.milestones}
+              initialDues={dues}
+              busy={isBusy}
+              onSave={handleSaveDues}
+            />
+          </div>
+        )}
+
         {/* Milestones */}
         {escrow.milestones.length > 0 && (
           <div className="onchain-section stack">
             <h3>Milestones</h3>
             <ul className="onchain-milestones">
-              {escrow.milestones.map((ms, i) => (
-                <li
-                  key={i}
-                  className="onchain-milestone-item"
-                >
-                  <span className="onchain-milestone-label small">
-                    {ms.title || `Milestone ${i + 1}`}{' '}
-                    <span className="muted">— {xlm(ms.amount)}</span>
-                    {ms.released && (
-                      <span className="onchain-released">(released)</span>
+              {escrow.milestones.map((ms, i) => {
+                const dueStateOfMs = dueState(dues[i] ?? null, nowMs, ms.released);
+                const dueAt = typeof dues[i] === 'number' ? (dues[i] as number) : null;
+                return (
+                  <li
+                    key={i}
+                    className="onchain-milestone-item"
+                  >
+                    <span className="onchain-milestone-label small">
+                      {ms.title || `Milestone ${i + 1}`}{' '}
+                      <span className="muted">— {xlm(ms.amount)}</span>
+                      {ms.released && (
+                        <span className="onchain-released">(released)</span>
+                      )}
+                      {dueStateOfMs === 'overdue' && dueAt !== null && (
+                        <span className="onchain-due onchain-due-overdue small">
+                          ⚠ Overdue — due {formatDueAbsolute(dueAt)} ({formatDueRelative(dueAt, nowMs)})
+                        </span>
+                      )}
+                      {(dueStateOfMs === 'upcoming' || dueStateOfMs === 'due-soon') && dueAt !== null && (
+                        <span className="onchain-due small muted">
+                          Due {formatDueAbsolute(dueAt)} ({formatDueRelative(dueAt, nowMs)})
+                        </span>
+                      )}
+                    </span>
+                    {guards.canReleaseMilestone(i) && (
+                      <button
+                        type="button"
+                        onClick={() => handleRelease(i)}
+                        disabled={isBusy}
+                        aria-label={`Release milestone ${i + 1}: ${ms.title || ''} (${xlm(ms.amount)})`}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        Release
+                      </button>
                     )}
-                  </span>
-                  {guards.canReleaseMilestone(i) && (
-                    <button
-                      type="button"
-                      onClick={() => handleRelease(i)}
-                      disabled={isBusy}
-                      aria-label={`Release milestone ${i + 1}: ${ms.title || ''} (${xlm(ms.amount)})`}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      Release
-                    </button>
-                  )}
-                </li>
-              ))}
+                    {guards.canReclaimMilestone(i) && (
+                      <button
+                        type="button"
+                        onClick={() => setReclaimIndex(i)}
+                        disabled={isBusy}
+                        aria-label={`Reclaim overdue milestone ${i + 1}: ${ms.title || ''} (${xlm(ms.amount)})`}
+                        className="btn btn-danger btn-sm"
+                      >
+                        Reclaim
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}

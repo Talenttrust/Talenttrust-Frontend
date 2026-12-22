@@ -14,9 +14,10 @@ Reference documentation for components, hooks, library modules, and guides in `s
 | [EscrowDashboard.md](./components/EscrowDashboard.md) | `src/components/EscrowDashboard.tsx`, `src/components/escrow/*` | Escrow dashboard, `EscrowCard`, `EscrowToolbar`, `ViewFilterControl`, `Pagination`, and dispute dialogs |
 | [ExportMenu.md](./components/ExportMenu.md) | `src/components/escrow/ExportMenu.tsx` | Escrows and milestones CSV export menu with keyboard navigation |
 | [Header.md](./components/Header.md) | `src/components/Header.tsx` | Global navigation bar, desktop controls, and collapsible mobile menu |
-| [MilestoneBuilder.md](./components/MilestoneBuilder.md) | `src/components/MilestoneBuilder.tsx`, `src/components/milestones/MilestoneTimeline.tsx` | Structured milestone form builder and escrow card milestone timeline |
+| [MilestoneBuilder.md](./components/MilestoneBuilder.md) | `src/components/MilestoneBuilder.tsx`, `src/components/milestones/MilestoneTimeline.tsx` | Structured milestone form builder and escrow card milestone timeline, including due-date badges and the `.ics` export of upcoming deadlines |
 | [NotFound.md](./components/NotFound.md) | `src/app/not-found.tsx` | App Router 404 fallback page |
 | [NotificationBell.md](./components/NotificationBell.md) | `src/components/NotificationBell.tsx`, `src/components/NotificationsProvider.tsx`, `src/components/WatchToggle.tsx` | Watchlist notification bell popover, unread badge, and `NotificationsProvider` context |
+| [OnChainEscrowActions.md](./components/OnChainEscrowActions.md) | `src/components/onchain/OnChainEscrowActions.tsx`, `src/components/onchain/MilestoneDueEditor.tsx`, `src/lib/milestoneDue.ts` | On-chain fund/release/cancel panel, milestone due-date editor, overdue badges, reclaim confirm flow, and `.ics` export |
 | [ReputationLookup.md](./components/ReputationLookup.md) | `src/components/ReputationLookup.tsx`, `src/components/reputation/StarRating.tsx` | On-chain and API freelancer reputation lookup and 1–5 star rating widget |
 | [Toast.md](./components/Toast.md) | `src/components/toast/ToastProvider.tsx` | Toast notification provider, `useToast`, and `useOptionalToast` |
 | [WalletButton.md](./components/WalletButton.md) | `src/components/wallet/WalletButton.tsx`, `src/components/wallet/NetworkGuard.tsx` | Header Freighter wallet menu button and wrong-network banner |
@@ -38,7 +39,7 @@ Reference documentation for components, hooks, library modules, and guides in `s
 | Document | Source in `src/` | What it covers |
 |----------|------------------|----------------|
 | [apiAndNetworking.md](./lib/apiAndNetworking.md) | `src/lib/api.ts`, `src/lib/swr.tsx`, `src/lib/commands.ts`, `src/lib/status.ts`, `src/lib/swRouting.ts`, `src/lib/site.ts` | REST client, SWR provider, command palette ranking, system status checks, and service worker routing |
-| [contractQueryAndExport.md](./lib/contractQueryAndExport.md) | `src/lib/contractQuery.ts`, `src/lib/csv.ts`, `src/lib/exportContracts.ts`, `src/lib/optimistic.ts`, `src/lib/statement.ts` | Escrow filtering/sorting/pagination, CSV formula sanitization and export, optimistic reducers, and statement ledger |
+| [contractQueryAndExport.md](./lib/contractQueryAndExport.md) | `src/lib/contractQuery.ts`, `src/lib/csv.ts`, `src/lib/exportContracts.ts`, `src/lib/optimistic.ts`, `src/lib/statement.ts`, `src/lib/milestoneDue.ts` | Escrow filtering/sorting/pagination, CSV formula sanitization and export, milestone due-state derivation, `.ics` calendar export, optimistic reducers, and statement ledger |
 | [notificationsAndWatchlist.md](./lib/notificationsAndWatchlist.md) | `src/lib/watchlist.ts`, `src/lib/notifications.ts`, `src/lib/poller.ts`, `src/lib/tabLeader.ts` | Watchlist snapshot diffing, `localStorage` notification store, background poller, and tab-leader election |
 
 ---

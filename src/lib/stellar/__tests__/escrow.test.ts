@@ -8,8 +8,12 @@ import {
   extractContractErrorCode,
   CONTRACT_ERRORS,
   getContract,
+  getMilestoneDue,
+  getMilestoneDues,
   buildDepositTx,
   buildReleaseTx,
+  buildSetMilestoneDueTx,
+  buildReclaimOverdueTx,
   buildCancelTx,
   TX_TIMEOUT_SECONDS,
   decodeEscrow,
@@ -188,5 +192,101 @@ describe('decodeEscrow', () => {
   it('rejects a missing required milestone field', () => {
     expect(() => decodeEscrow(escrowFixture({ milestones: [{ title: 'Build', released: false }] }), 1))
       .toThrow(/milestones\[0\]\.amount/);
+  });
+});
+
+
+describe('getMilestoneDue', () => {
+  const mockSimulateRead = vi.mocked(simulateRead);
+
+  beforeEach(() => {
+    mockSimulateRead.mockReset();
+  });
+
+  it('decodes a u64 deadline into unix seconds and passes u32 id and index', async () => {
+    mockSimulateRead.mockResolvedValue(
+      xdr.ScVal.scvU64(BigInt(1_772_721_000)) as xdr.ScVal,
+    );
+
+    const due = await getMilestoneDue(42, 3);
+
+    expect(due).toBe(1_772_721_000);
+    expect(mockSimulateRead).toHaveBeenCalledTimes(1);
+    const [method, args] = mockSimulateRead.mock.calls[0];
+    expect(method).toBe('get_milestone_due');
+    expect(args).toHaveLength(2);
+    expect((args[0] as xdr.ScVal).toXDR('base64')).toBe(
+      xdr.ScVal.scvU32(42).toXDR('base64'),
+    );
+    expect((args[1] as xdr.ScVal).toXDR('base64')).toBe(
+      xdr.ScVal.scvU32(3).toXDR('base64'),
+    );
+  });
+
+  it('returns null when the contract reports no deadline (void retval)', async () => {
+    mockSimulateRead.mockResolvedValue(xdr.ScVal.scvVoid());
+    await expect(getMilestoneDue(7, 0)).resolves.toBeNull();
+  });
+
+  it('rejects with the shared message when the read fails', async () => {
+    mockSimulateRead.mockRejectedValue(new Error('HostError: Error(Contract, #5)'));
+    await expect(getMilestoneDue(9, 1)).rejects.toThrow(escrowErrorMessage(5)!);
+  });
+
+  it('per-milestone failures collapse to null instead of failing the whole vector', async () => {
+    mockSimulateRead.mockRejectedValue(new Error('transient RPC error'));
+    await expect(getMilestoneDues(3, 2)).resolves.toEqual([null, null]);
+    expect(mockSimulateRead).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('due-date and reclaim transaction builders', () => {
+  beforeEach(() => {
+    installFakeSoroban(createFakeSoroban());
+  });
+  afterEach(() => {
+    installFakeSoroban(null);
+  });
+
+  const CLIENT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+
+  /** Decode a built tx into its invoked function name and ScVal args. */
+  function decodeInvocation(built: { xdr: string; networkPassphrase: string }) {
+    const tx = TransactionBuilder.fromXDR(built.xdr, built.networkPassphrase) as Transaction;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const invoke = (tx.operations[0] as any).func?.invokeContract;
+    expect(invoke).toBeTruthy();
+    const name = String(invoke.functionName);
+    const args: xdr.ScVal[] = invoke.args;
+    return { name, args };
+  }
+
+  it('builds set_milestone_due with the full u64 deadline vector', async () => {
+    const built = await buildSetMilestoneDueTx(5, [1_772_721_000, null], CLIENT);
+
+    const { name, args } = decodeInvocation(built);
+    expect(name).toBe('set_milestone_due');
+    expect((args[0] as xdr.ScVal).toXDR('base64')).toBe(
+      xdr.ScVal.scvU32(5).toXDR('base64'),
+    );
+    expect((args[1] as xdr.ScVal).toXDR('base64')).toBe(
+      xdr.ScVal.scvVec([
+        xdr.ScVal.scvU64(BigInt(1_772_721_000)),
+        xdr.ScVal.scvU64(0n),
+      ]).toXDR('base64'),
+    );
+  });
+
+  it('builds reclaim_overdue with u32 id and milestone index', async () => {
+    const built = await buildReclaimOverdueTx(5, 2, CLIENT);
+
+    const { name, args } = decodeInvocation(built);
+    expect(name).toBe('reclaim_overdue');
+    expect((args[0] as xdr.ScVal).toXDR('base64')).toBe(
+      xdr.ScVal.scvU32(5).toXDR('base64'),
+    );
+    expect((args[1] as xdr.ScVal).toXDR('base64')).toBe(
+      xdr.ScVal.scvU32(2).toXDR('base64'),
+    );
   });
 });

@@ -39,6 +39,8 @@ function wallet(address: string | null = CLIENT) {
 beforeEach(() => {
   vi.restoreAllMocks();
   wallet();
+  // Default: no deadlines published; individual suites override per test.
+  vi.spyOn(escrowLib, 'getMilestoneDues').mockResolvedValue([]);
 });
 
 // ── Loading / error ───────────────────────────────────────────────────────────
@@ -337,5 +339,160 @@ describe('Funded escrow with milestones', () => {
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(/confirmed/i)
     );
+  });
+});
+
+
+// ── Due dates and overdue reclaim ────────────────────────────────────────────
+
+describe('due dates and overdue reclaim', () => {
+  // The component derives badges and guards from the real clock, so the
+  // fixtures are anchored to the test's own wall-clock time.
+  const NOW_S = Math.floor(Date.now() / 1000);
+  const OVERDUE = NOW_S - 86_400;      // a day in the past, whatever the wall clock
+  const UPCOMING = NOW_S + 30 * 86_400; // a month out
+
+  const DUE_ESCROW: escrowLib.OnChainEscrow = {
+    ...BASE_ESCROW,
+    status: 'Funded',
+    fundedAmount: 100_000_000n,
+    milestones: [
+      { title: 'Design', amount: 50_000_000n, released: false },
+      { title: 'Build', amount: 50_000_000n, released: false },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.spyOn(escrowLib, 'getContract').mockResolvedValue({ ...DUE_ESCROW });
+    vi.spyOn(escrowLib, 'getMilestoneDues').mockResolvedValue([OVERDUE, UPCOMING]);
+    vi.spyOn(escrowLib, 'buildSetMilestoneDueTx').mockResolvedValue({
+      xdr: 'fakexdr',
+      networkPassphrase: 'Test',
+    });
+    vi.spyOn(escrowLib, 'buildReclaimOverdueTx').mockResolvedValue({
+      xdr: 'fakexdr',
+      networkPassphrase: 'Test',
+    });
+    vi.spyOn(submitLib, 'simulateSignSubmit').mockResolvedValue('txhashDue1');
+  });
+
+  async function renderLoaded() {
+    render(<OnChainEscrowActions id={1} />);
+    await waitFor(() => expect(screen.getByText('Milestones')).toBeInTheDocument());
+  }
+
+  it('shows an overdue badge for the overdue milestone and a due chip for the upcoming one', async () => {
+    await renderLoaded();
+    expect(screen.getAllByText(/overdue — due/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^Due .+ UTC \(in /i).length).toBeGreaterThan(0);
+  });
+
+  it('shows the all-or-nothing due-date editor for the client', async () => {
+    await renderLoaded();
+    expect(
+      screen.getByRole('button', { name: /save due dates/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/due date for milestone 1: design/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/due date for milestone 2: build/i),
+    ).toBeInTheDocument();
+  });
+
+  it('hides the editor for the freelancer while still showing badges', async () => {
+    wallet(FREELANCER);
+    await renderLoaded();
+    expect(
+      screen.queryByRole('button', { name: /save due dates/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByText(/overdue — due/i).length).toBeGreaterThan(0);
+  });
+
+  it('saves the full due-date vector in one transaction', async () => {
+    await renderLoaded();
+    fireEvent.change(screen.getByLabelText(/due date for milestone 1: design/i), {
+      target: { value: '2026-06-01T12:00' },
+    });
+    fireEvent.change(screen.getByLabelText(/due date for milestone 2: build/i), {
+      target: { value: '2026-06-30T09:00' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save due dates/i }));
+
+    await waitFor(() =>
+      expect(escrowLib.buildSetMilestoneDueTx).toHaveBeenCalledTimes(1),
+    );
+    const [id, dues, source] = vi.mocked(escrowLib.buildSetMilestoneDueTx).mock
+      .calls[0];
+    expect(id).toBe(1);
+    expect(source).toBe(CLIENT);
+    expect(dues).toHaveLength(2);
+    expect(dues[0]).toBe(Math.floor(new Date('2026-06-01T12:00').getTime() / 1000));
+    expect(dues[1]).toBe(Math.floor(new Date('2026-06-30T09:00').getTime() / 1000));
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(/confirmed/i),
+    );
+  });
+
+  it('offers Reclaim only for the overdue unreleased milestone, behind a confirm step', async () => {
+    await renderLoaded();
+    expect(
+      screen.getByRole('button', { name: /reclaim overdue milestone 1: design/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /reclaim overdue milestone 2/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /reclaim overdue milestone 1: design/i }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /reclaim overdue milestone 1/i }),
+    ).toBeInTheDocument();
+    // Nothing is submitted before the user confirms.
+    expect(submitLib.simulateSignSubmit).not.toHaveBeenCalled();
+    expect(escrowLib.buildReclaimOverdueTx).not.toHaveBeenCalled();
+  });
+
+  it('dismisses the reclaim dialog on Go back without submitting', async () => {
+    await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: /reclaim overdue milestone 1: design/i }));
+    fireEvent.click(screen.getByRole('button', { name: /go back/i }));
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument(),
+    );
+    expect(escrowLib.buildReclaimOverdueTx).not.toHaveBeenCalled();
+  });
+
+  it('submits the reclaim transaction after confirmation and reloads dues', async () => {
+    await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: /reclaim overdue milestone 1: design/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm reclaim/i }));
+
+    await waitFor(() =>
+      expect(escrowLib.buildReclaimOverdueTx).toHaveBeenCalledWith(1, 0, CLIENT),
+    );
+    expect(submitLib.simulateSignSubmit).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(/confirmed/i),
+    );
+    // The post-transaction reload refreshes the deadlines as well.
+    expect(escrowLib.getMilestoneDues).toHaveBeenCalled();
+  });
+
+  it('shows no reclaim button and no badges when no deadlines are published', async () => {
+    vi.mocked(escrowLib.getMilestoneDues).mockResolvedValue([]);
+    await renderLoaded();
+    expect(screen.queryByRole('button', { name: /reclaim/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/overdue/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Due .+ UTC/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps rendering milestones when the deadline read fails', async () => {
+    vi.mocked(escrowLib.getMilestoneDues).mockRejectedValue(
+      new Error('get_milestone_due failed'),
+    );
+    await renderLoaded();
+    expect(screen.getByText('Design')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

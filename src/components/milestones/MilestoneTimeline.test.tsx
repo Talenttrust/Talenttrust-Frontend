@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 import { MilestoneTimeline } from './MilestoneTimeline';
+import { formatDueAbsolute } from '@/lib/milestoneDue';
 import type { EscrowContract } from '@/lib/api';
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -359,3 +360,143 @@ describe('MilestoneTimeline — edge cases', () => {
     expect(ol).not.toBeNull();
   });
 });
+
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Due dates and ICS export
+// ──────────────────────────────────────────────────────────────────────────────
+
+describe('MilestoneTimeline — due dates', () => {
+  const NOW = Date.UTC(2026, 2, 1, 12, 0, 0);
+  const DAY_S = 86_400;
+  const OVERDUE_AT = (NOW - 2 * DAY_S * 1000) / 1000;
+  const UPCOMING_AT = (NOW + 3 * DAY_S * 1000) / 1000;
+  const UPCOMING_ABS = formatDueAbsolute(UPCOMING_AT);
+  const OVERDUE_ABS = formatDueAbsolute(OVERDUE_AT);
+
+  it('shows an overdue badge with absolute and relative time', () => {
+    render(
+      <MilestoneTimeline
+        contract={makeContract()}
+        onRelease={vi.fn()}
+        dues={[OVERDUE_AT, null, null]}
+        now={NOW}
+      />,
+    );
+    expect(
+      screen.getAllByText(
+        new RegExp(`overdue — due ${escapeRegExp(OVERDUE_ABS)} \\(2 days ago\\)`, 'i'),
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('shows a due chip for upcoming deadlines', () => {
+    render(
+      <MilestoneTimeline
+        contract={makeContract()}
+        onRelease={vi.fn()}
+        dues={[null, UPCOMING_AT, null]}
+        now={NOW}
+      />,
+    );
+    expect(
+      screen.getAllByText(
+        new RegExp(`^due ${escapeRegExp(UPCOMING_ABS)} \\(in 3 days\\)`, 'i'),
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('shows no due chip without deadlines or for released milestones', () => {
+    const { rerender } = render(
+      <MilestoneTimeline contract={makeContract()} onRelease={vi.fn()} now={NOW} />,
+    );
+    expect(screen.queryByText(/^due /i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/overdue/i)).not.toBeInTheDocument();
+
+    rerender(
+      <MilestoneTimeline
+        contract={makeContract({
+          milestones: [
+            { index: 0, title: 'Design', amount: 300, released: true },
+            { index: 1, title: 'Build', amount: 700, released: false },
+            { index: 2, title: 'Deploy', amount: 200, released: false },
+          ],
+          releasedAmount: 300,
+        })}
+        onRelease={vi.fn()}
+        dues={[OVERDUE_AT, null, null]}
+        now={NOW}
+      />,
+    );
+    expect(screen.queryByText(/overdue/i)).not.toBeInTheDocument();
+  });
+
+  it('includes due information in the screen-reader status text', () => {
+    render(
+      <MilestoneTimeline
+        contract={makeContract()}
+        onRelease={vi.fn()}
+        dues={[OVERDUE_AT, null, null]}
+        now={NOW}
+      />,
+    );
+    const srText = document.body.textContent ?? '';
+    expect(srText).toMatch(/Milestone 1, Design:.*Overdue/i);
+  });
+
+  it('exports upcoming deadlines as an .ics download and hides the button without them', () => {
+    const createObjectURL = vi.fn((_: Blob) => 'blob:ics');
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+
+    const { rerender } = render(
+      <MilestoneTimeline
+        contract={makeContract()}
+        onRelease={vi.fn()}
+        dues={[OVERDUE_AT, UPCOMING_AT, null]}
+        now={NOW}
+      />,
+    );
+    const btn = screen.getByRole('button', { name: /download upcoming due dates/i });
+    expect(btn).toHaveAccessibleName(/test contract/i);
+    fireEvent.click(btn);
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0][0];
+    expect(blob.type).toBe('text/calendar;charset=utf-8');
+    expect(downloads).toEqual(['talenttrust-milestones-1.ics']);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:ics');
+
+    // Only future deadlines go into the calendar.
+    rerender(
+      <MilestoneTimeline
+        contract={makeContract()}
+        onRelease={vi.fn()}
+        dues={[OVERDUE_AT, UPCOMING_AT, null]}
+        now={NOW}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /download upcoming due dates/i })).toBeInTheDocument();
+
+    rerender(
+      <MilestoneTimeline
+        contract={makeContract()}
+        onRelease={vi.fn()}
+        dues={[OVERDUE_AT, null, null]}
+        now={NOW}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /download upcoming due dates/i })).not.toBeInTheDocument();
+
+    vi.restoreAllMocks();
+  });
+});
+
+/** Escape regex specials (used to embed formatted dates in matchers). */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

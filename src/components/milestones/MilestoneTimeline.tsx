@@ -3,6 +3,15 @@
 import { useId } from 'react';
 import type { EscrowContract } from '@/lib/api';
 import { milestoneState, type MilestoneStatus } from './milestoneState';
+import {
+  dueState,
+  formatDueAbsolute,
+  formatDueRelative,
+  buildMilestoneIcs,
+  downloadIcs,
+  upcomingDueEvents,
+  type MilestoneDue,
+} from '@/lib/milestoneDue';
 
 export interface MilestoneTimelineProps {
   contract: EscrowContract;
@@ -14,6 +23,10 @@ export interface MilestoneTimelineProps {
   showSummary?: boolean;
   /** Hide release actions when the timeline is presented as read-only information. */
   readOnly?: boolean;
+  /** Optional per-milestone deadlines in unix seconds (`null` = unset). */
+  dues?: MilestoneDue[];
+  /** Clock used for due badges; injectable so tests can pin boundaries. */
+  now?: number;
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -58,11 +71,29 @@ export function MilestoneTimeline({
   busy = false,
   showSummary = true,
   readOnly = false,
+  dues,
+  now,
 }: MilestoneTimelineProps) {
   // Unique per instance: several timelines render on the dashboard at once.
   const headingId = useId();
   const { milestones, totalAmount, releasedAmount, token } = contract;
   const pct = totalAmount > 0 ? Math.round((releasedAmount / totalAmount) * 100) : 0;
+
+  const nowMs = now ?? Date.now();
+  const dueInputs = milestones.map((m) => ({
+    index: m.index,
+    title: m.title,
+    dueAt: dues?.[m.index] ?? null,
+    released: m.released,
+  }));
+  const upcomingEvents = upcomingDueEvents(contract.title, dueInputs, nowMs);
+
+  const handleExportIcs = () => {
+    downloadIcs(
+      buildMilestoneIcs(upcomingEvents),
+      `talenttrust-milestones-${contract.id}.ics`,
+    );
+  };
 
   return (
     <section className="mt-timeline" aria-labelledby={headingId}>
@@ -76,6 +107,15 @@ export function MilestoneTimeline({
           const status = milestoneState(contract, idx);
           const meta = STATUS_META[status];
           const isLast = idx === milestones.length - 1;
+
+          const due = dues?.[milestone.index] ?? null;
+          const dueStateOfMs = dueState(due, nowMs, milestone.released);
+          const dueLabel =
+            dueStateOfMs === 'none' || due === null
+              ? null
+              : dueStateOfMs === 'overdue'
+                ? `Overdue — due ${formatDueAbsolute(due)} (${formatDueRelative(due, nowMs)})`
+                : `Due ${formatDueAbsolute(due)} (${formatDueRelative(due, nowMs)})`;
 
           return (
             <li key={milestone.index} className="mt-step">
@@ -117,8 +157,23 @@ export function MilestoneTimeline({
                     {/* Hidden, always-present screen-reader text */}
                     <span className="sr-only">
                       Milestone {idx + 1}, {milestone.title}: {meta.ariaLabel}
+                      {dueLabel ? `, ${dueLabel}` : ''}.
                     </span>
                   </span>
+
+                  {/* Due chip — absolute and relative time, never colour-only */}
+                  {dueLabel && (
+                    <span
+                      className={
+                        dueStateOfMs === 'overdue'
+                          ? 'mt-due-chip mt-due-overdue small'
+                          : 'mt-due-chip small muted'
+                      }
+                    >
+                      {dueStateOfMs === 'overdue' && <span aria-hidden="true">⚠ </span>}
+                      <span>{dueLabel}</span>
+                    </span>
+                  )}
 
                   {/* Per-milestone release button — only shown for releasable milestones */}
                   {status === 'releasable' && !readOnly && (
@@ -149,6 +204,18 @@ export function MilestoneTimeline({
           );
         })}
       </ol>
+
+      {/* Calendar export — only when upcoming deadlines exist */}
+      {upcomingEvents.length > 0 && (
+        <button
+          type="button"
+          className="mt-ics-btn small"
+          onClick={handleExportIcs}
+          aria-label={`Download upcoming due dates (.ics) for ${contract.title}`}
+        >
+          Download upcoming due dates (.ics)
+        </button>
+      )}
 
       {/* Cumulative progress summary */}
       {showSummary && (
