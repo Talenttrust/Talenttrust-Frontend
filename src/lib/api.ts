@@ -1,4 +1,5 @@
 import { site } from './site';
+import { clearAuthSession, getAuthToken } from './auth';
 import { parseContract, parseContractList, parseReputation, parseStats, unwrapData } from './schemas';
 
 export interface Milestone {
@@ -74,6 +75,7 @@ const FRIENDLY_CODES: Record<string, string> = {
   invalid_split: 'The dispute split is invalid. It must be between 0 and 100%.',
   invalid_rating: 'Ratings must be a whole number from 1 to 5.',
   unauthorized: 'You are not allowed to perform that action.',
+  sign_in_required: 'Your session has expired. Please sign in again with your wallet.',
 };
 const FRIENDLY_KIND: Record<ApiErrorKind, string> = {
   network: 'We could not reach the TalentTrust API. Check your connection and try again.',
@@ -228,9 +230,19 @@ export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
 
     let res: Response;
     try {
+      const headers: Record<string, string> = {};
+      if (init.body !== undefined) {
+        headers['content-type'] = 'application/json';
+      }
+      if (!isGet(method)) {
+        const token = getAuthToken();
+        if (token) {
+          headers.authorization = `Bearer ${token}`;
+        }
+      }
       res = await fetch(url, {
         method,
-        headers: init.body !== undefined ? { 'content-type': 'application/json' } : undefined,
+        headers: Object.keys(headers).length > 0 ? headers : undefined,
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
         cache: 'no-store',
         signal,
@@ -251,6 +263,15 @@ export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
     const data = await readBody(res);
 
     if (!res.ok) {
+      if (res.status === 401) {
+        clearAuthSession();
+        throw new ApiError({
+          kind: 'http',
+          status: 401,
+          code: 'sign_in_required',
+          message: readError(data).message || 'Authentication required (401)',
+        });
+      }
       const { code } = readError(data);
       if (attempt < maxRetries && RETRY_STATUSES.has(res.status)) {
         attempt += 1;
