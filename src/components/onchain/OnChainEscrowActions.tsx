@@ -24,6 +24,8 @@ import { simulateSignSubmit, TxStatus } from '@/lib/stellar/submit';
 import MilestoneDueEditor from './MilestoneDueEditor';
 import MilestoneDueEditor from './MilestoneDueEditor';
 import { AddressBadge } from '@/components/AddressBadge';
+import MilestoneDueEditor from './MilestoneDueEditor';
+import { AddressBadge } from '@/components/AddressBadge';
 import { isTransactionCancelled } from '@/lib/stellar/transaction';
 import { parseContractError } from '@/lib/stellar/errors';
 import { escrowErrorMessage } from '@/lib/stellar/errors';
@@ -49,6 +51,10 @@ export type ActionGuards = {
   /** True for an unreleased milestone whose deadline has passed. */
   canReclaimMilestone: (index: number) => boolean;
   isFreelancer: boolean;
+  /** The client may replace the whole deadline vector (Created or Funded). */
+  canSetDue: boolean;
+  /** True for an unreleased milestone whose deadline has passed. */
+  canReclaimMilestone: (index: number) => boolean;
   /** The client may replace the whole deadline vector (Created or Funded). */
   canSetDue: boolean;
   /** True for an unreleased milestone whose deadline has passed. */
@@ -132,6 +138,13 @@ export function computeGuards(
       return isOverdue(i) && available >= ms.amount;
     },
     isFreelancer,
+    canSetDue: isClient && (isCreated || isFunded) && !isTerminal && escrow.milestones.length > 0,
+    canReclaimMilestone: (i: number) => {
+      if (!isClient || !isFunded || isTerminal) return false;
+      const ms = escrow.milestones[i];
+      if (!ms || ms.released) return false;
+      return isOverdue(i) && available >= ms.amount;
+    },
     canSetDue: isClient && (isCreated || isFunded) && !isTerminal && escrow.milestones.length > 0,
     canReclaimMilestone: (i: number) => {
       if (!isClient || !isFunded || isTerminal) return false;
@@ -252,6 +265,12 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
   }, [id]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Keep overdue badges honest without a manual refresh.
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Keep overdue badges honest without a manual refresh.
   useEffect(() => {
@@ -391,6 +410,26 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
     runTx(() => buildDepositTx(id, stroops, address));
   };
 
+  const handleSaveDues = (values: MilestoneDue[]) => {
+    if (!address) return;
+    runTx(() => buildSetMilestoneDueTx(id, values, address));
+  };
+
+  const handleReclaimConfirm = () => {
+    const index = reclaimIndex;
+    setReclaimIndex(null);
+    if (index === null || !address) return;
+    runTx(() => buildReclaimOverdueTx(id, index, address));
+  };
+
+  const handleFundConfirm = () => {
+    setConfirmFund(false);
+    if (!address || !escrow) return;
+    const xlmVal = parseFloat(depositInput);
+    const stroops = BigInt(Math.round(xlmVal * 10_000_000));
+    runTx(() => buildDepositTx(id, stroops, address));
+  };
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   if (loading) {
@@ -479,6 +518,54 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
       )}
 
       <StorageTtlNotice id={id} />
+      {reclaimIndex !== null && escrow.milestones[reclaimIndex] && typeof dues[reclaimIndex] === 'number' && (
+        <ReclaimDialog
+          milestoneTitle={escrow.milestones[reclaimIndex].title}
+          milestoneIndex={reclaimIndex}
+          amount={escrow.milestones[reclaimIndex].amount}
+          dueAt={dues[reclaimIndex] as number}
+          onConfirm={handleReclaimConfirm}
+          onDismiss={() => setReclaimIndex(null)}
+          titleId={reclaimTitleId}
+        />
+      )}
+
+      {confirmFund && (
+        <PartyDialog
+          titleId={fundTitleId}
+          heading="Fund contract?"
+          description={
+            <>
+              This deposits <strong>{xlm(remaining)}</strong> into escrow for contract #{id}.
+            </>
+          }
+          confirmLabel="Confirm fund"
+          counterpartyAddress={escrow.freelancer}
+          counterpartyLabel="Freelancer"
+          onConfirm={handleFundConfirm}
+          onDismiss={() => setConfirmFund(false)}
+        />
+      )}
+
+      {releaseIndex !== null && escrow.milestones[releaseIndex] && (
+        <PartyDialog
+          titleId={releaseTitleId}
+          heading={`Release milestone ${releaseIndex + 1}?`}
+          description={
+            <>
+              This releases{' '}
+              <strong>{xlm(escrow.milestones[releaseIndex].amount)}</strong> for{' '}
+              {escrow.milestones[releaseIndex].title || `Milestone ${releaseIndex + 1}`}.
+            </>
+          }
+          confirmLabel="Confirm release"
+          counterpartyAddress={escrow.freelancer}
+          counterpartyLabel="Freelancer"
+          onConfirm={handleReleaseConfirm}
+          onDismiss={() => setReleaseIndex(null)}
+        />
+      )}
+
       <section
         aria-labelledby="onchain-actions-heading"
         className="card stack onchain-actions"

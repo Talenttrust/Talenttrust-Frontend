@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { AddressBadge } from '@/components/AddressBadge';
 import { useRef, useState } from 'react';
 import { AddressBadge } from '@/components/AddressBadge';
 import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';

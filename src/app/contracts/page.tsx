@@ -16,7 +16,8 @@ export default function ContractsPage() {
           <a href={site.apiUrl} target="_blank" rel="noreferrer">
             {site.apiUrl.replace('https://', '')}
           </a>
-          .
+          .{' '}
+          <a href="/contracts/onchain">Browse your on-chain escrows →</a>
         </p>
       </div>
       {/* useSearchParams needs a Suspense boundary for the static build */}

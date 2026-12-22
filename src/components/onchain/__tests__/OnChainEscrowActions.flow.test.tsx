@@ -126,6 +126,15 @@ async function clickReleaseAndConfirm() {
   fireEvent.click(within(dialog).getByRole('button', { name: /confirm release/i }));
 }
 
+/** Click Release then confirm through the new verification dialog. */
+async function clickReleaseAndConfirm() {
+  const releaseButton = await renderAndLoad();
+  fireEvent.click(releaseButton);
+  // The confirm dialog shows the counterparty badge; click through it.
+  const dialog = await screen.findByRole('alertdialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: /confirm release/i }));
+}
+
 describe('on-chain actions flow (fake RPC + fake Freighter)', () => {
   it('raise dispute: client signs open_dispute and reaches confirmation', async () => {
     const disputed: OnChainEscrow = { ...FUNDED_ESCROW, status: 'Disputed' };
@@ -246,8 +255,7 @@ describe('on-chain actions flow (fake RPC + fake Freighter)', () => {
       return Promise.resolve();
     };
 
-    const releaseButton = await renderAndLoad();
-    fireEvent.click(releaseButton);
+    await clickReleaseAndConfirm();
 
     await screen.findByRole('link', { name: /view on explorer/i }, { timeout: 10_000 });
     expect(screen.getByRole('status')).toHaveTextContent('Confirmed!');
