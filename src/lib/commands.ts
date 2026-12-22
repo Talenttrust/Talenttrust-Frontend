@@ -89,7 +89,7 @@ export function parseDynamicCommands(query: string): CommandItem[] {
     const validation = validateAddress(trimmed);
     if (validation.ok) {
       const address = validation.value;
-      const short = `${address.slice(0, 6)}...${address.slice(-4)}`;
+      const short = `${address.slice(0, 4)}…${address.slice(-4)}`;
       dynamic.push({
         id: `dynamic-reputation-${address}`,
         title: `Look up reputation for ${short}`,

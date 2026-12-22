@@ -5,8 +5,16 @@ import userEvent from '@testing-library/user-event';
 import { AddressInput, type AddressInputHandle } from './AddressInput';
 
 const ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+/** Same first 4 / last 4 characters as ACCOUNT: the poisoned twin. */
+const LOOKALIKE = `GAAA${'X'.repeat(47)}AWHF`;
 
-function Harness({ walletAddress }: { walletAddress?: string }) {
+function Harness({
+  walletAddress,
+  knownAddresses,
+}: {
+  walletAddress?: string;
+  knownAddresses?: readonly string[];
+}) {
   const ref = useRef<AddressInputHandle>(null);
   const [value, setValue] = useState('');
 
@@ -24,6 +32,7 @@ function Harness({ walletAddress }: { walletAddress?: string }) {
         value={value}
         onChange={setValue}
         walletAddress={walletAddress}
+        knownAddresses={knownAddresses}
       />
       <button type="submit">Submit</button>
     </form>
@@ -86,5 +95,62 @@ describe('AddressInput', () => {
 
     expect(screen.getByLabelText('Client address')).toHaveFocus();
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a Stellar address');
+  });
+});
+
+describe('AddressInput — identicon and poisoning defence', () => {
+  it('shows the deterministic identicon only after the value validates', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(document.querySelector('svg.identicon')).toBeNull();
+
+    const input = screen.getByLabelText('Client address');
+    await user.type(input, ACCOUNT);
+
+    const identicon = document.querySelector('svg.identicon');
+    expect(identicon).not.toBeNull();
+    expect(identicon).toHaveAttribute('aria-hidden', 'true');
+
+    // A different valid address renders a visibly different badge.
+    const OTHER_VALID = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC6PV';
+    const clear = userEvent.setup();
+    await clear.clear(input);
+    await clear.type(input, OTHER_VALID);
+    const twin = document.querySelector('svg.identicon');
+    expect(twin).not.toBeNull();
+    expect(twin!.innerHTML).not.toBe(identicon!.innerHTML);
+  });
+
+  it('warns when the entry is a prefix-and-suffix lookalike of a known party', async () => {
+    const user = userEvent.setup();
+    render(<Harness knownAddresses={[ACCOUNT]} />);
+
+    const input = screen.getByLabelText('Client address');
+    await user.type(input, LOOKALIKE);
+
+    const warning = screen.getByRole('alert');
+    expect(warning).toHaveTextContent(/looks similar to a known party/i);
+    expect(warning).toHaveTextContent(/verify every character/i);
+    expect(input).toHaveAttribute('aria-describedby', expect.stringContaining(warning.id));
+  });
+
+  it('warns for wallet-derived lookalikes even without an explicit known list', async () => {
+    const user = userEvent.setup();
+    render(<Harness walletAddress={ACCOUNT} />);
+
+    await user.type(screen.getByLabelText('Client address'), LOOKALIKE);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/looks similar to a known party/i);
+  });
+
+  it('does not warn when the entry matches the known party exactly', async () => {
+    const user = userEvent.setup();
+    render(<Harness knownAddresses={[ACCOUNT]} />);
+
+    await user.type(screen.getByLabelText('Client address'), ACCOUNT);
+
+    expect(screen.queryByText(/looks similar to a known party/i)).not.toBeInTheDocument();
   });
 });
