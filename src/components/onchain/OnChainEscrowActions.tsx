@@ -14,6 +14,7 @@ import {
 import { simulateSignSubmit, TxStatus } from '@/lib/stellar/submit';
 import { isTransactionCancelled } from '@/lib/stellar/transaction';
 import { parseContractError } from '@/lib/stellar/errors';
+import { escrowErrorMessage } from '@/lib/stellar/errors';
 import { explorerTxUrl } from '@/lib/stellar/config';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 
@@ -23,6 +24,8 @@ export type ActionGuards = {
   canFund: boolean;
   canReleaseMilestone: (index: number) => boolean;
   canCancel: boolean;
+  canRateFreelancer: boolean;
+  canRateClient: boolean;
 };
 
 export function computeGuards(
@@ -30,12 +33,21 @@ export function computeGuards(
   callerAddress: string | null
 ): ActionGuards {
   if (!escrow || !callerAddress) {
-    return { canFund: false, canReleaseMilestone: () => false, canCancel: false };
+    return {
+      canFund: false,
+      canReleaseMilestone: () => false,
+      canCancel: false,
+      canRateFreelancer: false,
+      canRateClient: false,
+    };
   }
   const isClient =
     escrow.client.toLowerCase() === callerAddress.toLowerCase();
+  const isFreelancer =
+    escrow.freelancer.toLowerCase() === callerAddress.toLowerCase();
   const isCreated = escrow.status === 'Created';
   const isFunded = escrow.status === 'Funded';
+  const isCompleted = escrow.status === 'Completed';
   const isTerminal =
     escrow.status === 'Completed' ||
     escrow.status === 'Cancelled' ||
@@ -54,6 +66,8 @@ export function computeGuards(
       return available >= ms.amount;
     },
     canCancel: isClient && (isCreated || isFunded) && !isTerminal,
+    canRateFreelancer: isClient && isCompleted && !isTerminal,
+    canRateClient: isFreelancer && isCompleted && !isTerminal,
   };
 }
 
@@ -391,6 +405,27 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
             >
               Cancel contract
             </button>
+          </div>
+        )}
+
+        {/* Ratings */}
+        {guards.canRateFreelancer && (
+          <div className="onchain-section stack">
+            <h3>Rate freelancer</h3>
+            <p className="small muted">
+              Rate the freelancer's performance on a scale of 1-5
+            </p>
+            <OnChainRatingPanel id={id} />
+          </div>
+        )}
+
+        {guards.canRateClient && (
+          <div className="onchain-section stack">
+            <h3>Rate client</h3>
+            <p className="small muted">
+              Rate the client's performance on a scale of 1-5
+            </p>
+            <OnChainRatingPanel id={id} mode="client" />
           </div>
         )}
 
