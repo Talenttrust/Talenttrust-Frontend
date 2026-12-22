@@ -12,7 +12,7 @@ import { Account, Operation, rpc as StellarRpc, Transaction, TransactionBuilder,
 
 const {
   mockPrepareTransaction, mockSendTransaction, mockGetTransaction, mockSignTransaction,
-  mockActionSimulate, mockActionSend, mockActionGet, mockActionSign, mockAssemble,
+  mockActionSimulate, mockActionSend, mockActionGet, mockAssemble,
 } = vi.hoisted(() => ({
   mockPrepareTransaction: vi.fn(),
   mockSendTransaction: vi.fn(),
@@ -21,7 +21,6 @@ const {
   mockActionSimulate: vi.fn(),
   mockActionSend: vi.fn(),
   mockActionGet: vi.fn(),
-  mockActionSign: vi.fn(),
   mockAssemble: vi.fn(),
 }));
 
@@ -39,7 +38,7 @@ vi.mock('../rpc', () => ({
   }),
 }));
 
-vi.mock('../freighter', () => ({ signTransaction: mockActionSign }));
+vi.mock('../freighter', () => ({ signTransaction: mockSignTransaction }));
 
 vi.mock('./escrow', async (importOriginal) => {
   const orig = await importOriginal<typeof import('./escrow')>();
@@ -52,10 +51,6 @@ vi.mock('./escrow', async (importOriginal) => {
     }),
   };
 });
-
-vi.mock('./freighter', () => ({
-  signTransaction: mockSignTransaction,
-}));
 
 import { simulateSignSubmit } from './submit';
 import { simulateSignSubmit as submitAction } from '../submit';
@@ -85,7 +80,7 @@ describe('shared contract errors across submission pipelines', () => {
     const tx = makeTx();
     mockAssemble.mockReturnValue({ build: () => tx });
     mockActionSimulate.mockResolvedValue({});
-    mockActionSign.mockResolvedValue(tx.toXDR());
+    mockSignTransaction.mockResolvedValue(tx.toXDR());
     mockActionSend.mockResolvedValue({ status: 'PENDING', hash: FAKE_HASH });
     mockActionGet.mockResolvedValue({ status: StellarRpc.Api.GetTransactionStatus.SUCCESS });
     mockPrepareTransaction.mockResolvedValue(tx);
@@ -102,7 +97,6 @@ describe('shared contract errors across submission pipelines', () => {
 
     await expect(submitAction(makeTx().toXDR(), signer, vi.fn())).rejects.toThrow(expected);
     await expect(simulateSignSubmit(makeTx())).rejects.toThrow(expected);
-    expect(mockActionSign).not.toHaveBeenCalled();
     expect(mockSignTransaction).not.toHaveBeenCalled();
   });
 
@@ -112,7 +106,6 @@ describe('shared contract errors across submission pipelines', () => {
       mockActionSimulate.mockRejectedValue(error);
       mockPrepareTransaction.mockRejectedValue(error);
     } else if (stage === 'sign') {
-      mockActionSign.mockRejectedValue(error);
       mockSignTransaction.mockRejectedValue(error);
     } else if (stage === 'send') {
       mockActionSend.mockRejectedValue(error);

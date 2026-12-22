@@ -40,8 +40,14 @@ Health checkers used by `/status` (`src/app/status/StatusClient.tsx`):
 - `checkApi()` — `GET /health`
 - `checkChainConfig()` — `GET /api/v1/chain` with frontend/backend `contractId` and `network` mismatch detection
 - `checkRpc(rpcUrl)` — Soroban JSON-RPC `getLatestLedger`
-- `checkContract(rpcUrl)` — Soroban RPC liveness check for `site.contractId`
+- `checkContract(rpcUrl)` — Soroban RPC liveness check for `site.contractId`. It reads the contract instance entry with `getLedgerEntries` and checks the circuit breaker (`Paused`). It also compares the instance entry's `liveUntilLedgerSeq` with the response's `latestLedger`: when fewer than `STORAGE_TTL_WARNING_LEDGERS` ledgers remain, the result is `degraded` with `instance TTL: N ledgers left (~X days)`. `paused` keeps precedence over the TTL warning. Entries without TTL metadata keep the `verified` result.
 - `aggregateState(results)` — derives overall `'operational' | 'degraded' | 'down'` state (`DEGRADED_THRESHOLD_MS = 2000`, `FETCH_TIMEOUT_MS = 5000`).
+
+### Storage TTL threshold and ledger time
+
+Shared helpers live in `src/lib/stellar/ttl.ts`. Stellar closes a ledger about every **5 seconds** (`LEDGER_CLOSE_SECONDS = 5`), so the approximate time left is `remainingLedgers × 5 / 86_400` days. The warning threshold is `STORAGE_TTL_WARNING_LEDGERS = 17_280` ledgers (about 1 day), matching the escrow contract's `PERSISTENT_TTL_THRESHOLD`.
+
+The on-chain escrow page (`src/components/onchain/StorageTtlNotice.tsx`, used by `OnChainEscrowActions`) calls `getEscrowStorageTtl(id)` from `src/lib/stellar/escrow.ts`. It builds persistent ledger keys for `DataKey::ContractV(id)` and falls back to the legacy `DataKey::Contract(id)`, reads them with `getLedgerEntries`, and shows a `role="status"` warning below the threshold or a `role="alert"` error when the entry is archived or missing. The ledger-key builders and the check read JSON-RPC directly and import the Stellar SDK lazily, so the `/status` page bundle does not load the SDK up front.
 
 ---
 

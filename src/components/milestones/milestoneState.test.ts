@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { milestoneState } from './milestoneState';
+import { milestoneState, claimableAt } from './milestoneState';
 import type { EscrowContract } from '@/lib/api';
 
 /** Minimal contract factory for test clarity */
@@ -241,5 +241,32 @@ describe('milestoneState', () => {
       ],
     });
     expect(milestoneState(contract, 0)).toBe('awaiting-funds');
+  });
+});
+
+describe('claimableAt', () => {
+  it('returns submittedAt + windowSecs * 1000', () => {
+    expect(claimableAt(1_000_000, 300)).toBe(1_300_000);
+  });
+
+  it('returns submittedAt when windowSecs is 0', () => {
+    expect(claimableAt(5000, 0)).toBe(5000);
+  });
+
+  it('boundary: now === claimableAt means claimable (not before)', () => {
+    const submittedAt = 0;
+    const windowSecs = 10;
+    const claimTs = claimableAt(submittedAt, windowSecs);
+    // exactly at the boundary: claimable
+    expect(claimTs).toBe(10_000);
+    // one ms before: not yet claimable
+    expect(claimTs - 1).toBeLessThan(10_000);
+  });
+
+  it('handles large window values without overflow', () => {
+    // 7 days in seconds
+    const sevenDaysSecs = 7 * 24 * 3600;
+    const result = claimableAt(0, sevenDaysSecs);
+    expect(result).toBe(sevenDaysSecs * 1000);
   });
 });

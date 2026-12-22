@@ -80,7 +80,9 @@ const MAX_SEND_BACKOFF_MS = 5_000;
 
 export function isTransactionCancelled(error: unknown): boolean {
   return error instanceof TransactionCancelledError ||
-    (error instanceof Error && error.name === 'TransactionCancelledError');
+    (error instanceof Error &&
+      (error.name === 'TransactionCancelledError' ||
+        (error as { code?: unknown }).code === 'user-rejected'));
 }
 
 function throwIfAborted(signal: AbortSignal): void {

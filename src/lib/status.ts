@@ -12,6 +12,11 @@
  */
 
 import { site } from './site';
+import {
+  isStorageTtlLow,
+  remainingTtlLedgers,
+  ttlWarningDetail,
+} from './stellar/ttl';
 
 export type CheckState = 'operational' | 'degraded' | 'down';
 
@@ -423,7 +428,25 @@ export async function checkContract(rpcUrl: string, signal?: AbortSignal): Promi
 
   if (paused) return { state: 'degraded', latencyMs, detail: 'paused' };
 
-  const ledger = data.result.latestLedger ? ` at ledger #${data.result.latestLedger}` : '';
+  // Soroban entries expire when their TTL runs out. Warn before the contract
+  // instance can be archived. Entries without TTL metadata keep the old
+  // verified result.
+  const latestLedger = data.result.latestLedger;
+  if (
+    typeof instance.liveUntilLedgerSeq === 'number' &&
+    typeof latestLedger === 'number'
+  ) {
+    const remaining = remainingTtlLedgers(instance.liveUntilLedgerSeq, latestLedger);
+    if (isStorageTtlLow(remaining)) {
+      return {
+        state: 'degraded',
+        latencyMs,
+        detail: ttlWarningDetail(remaining),
+      };
+    }
+  }
+
+  const ledger = latestLedger ? ` at ledger #${latestLedger}` : '';
   return {
     state: classify(latencyMs),
     latencyMs,
