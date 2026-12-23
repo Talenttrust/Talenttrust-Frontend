@@ -20,6 +20,13 @@ vi.mock('@/components/wallet/WalletProvider', () => ({
   useOptionalWallet: () => mocks.wallet,
 }));
 
+vi.mock('@/components/disputes/EvidencePanel', () => ({
+  EvidencePanel: ({ contractId }: { contractId: number }) => (
+    <div data-testid="evidence-panel-stub">evidence for #{contractId}</div>
+  ),
+  default: () => null,
+}));
+
 vi.mock('@/lib/api', () => ({
   listContracts: (...args: unknown[]) => mocks.listContracts(...args),
   api: (...args: unknown[]) => mocks.api(...args),
