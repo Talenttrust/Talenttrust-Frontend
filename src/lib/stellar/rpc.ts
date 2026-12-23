@@ -26,35 +26,24 @@ export function getRpcServer(): StellarRpc.Server {
 
 const CONTRACT_ADDRESS = stellarConfig.contractId;
 
-/**
- * Run a read-only simulation of a Soroban contract call.
- * No transaction is signed or submitted.
- */
-export async function simulateRead(method: string, args: unknown[]): Promise<xdr.ScVal> {
-  const server = getRpcServer();
-  const keypair = Keypair.random();
+function toSimulationScVal(arg: unknown): xdr.ScVal {
+  if (arg instanceof xdr.ScVal) return arg as xdr.ScVal;
+  if (typeof arg === 'string') return Address.fromString(arg).toScVal();
+  if (typeof arg === 'number' || typeof arg === 'bigint') {
+    return xdr.ScVal.scvU64(new (xdr as any).Uint64(BigInt(arg)));
+  }
+  throw new Error(`Unsupported simulation argument: ${typeof arg}`);
+}
 
-  // Minimal account-like object for TransactionBuilder
+/** Build the canonical transaction used by every read-only simulation path. */
+export function buildSimulationTransaction(contractId: string, method: string, args: unknown[]) {
+  const keypair = Keypair.random();
   const simulationSource: any = {
     accountId: () => keypair.publicKey(),
     sequenceNumber: () => '0',
     incrementSequenceNumber: () => { /* no-op */ },
   };
-
-  function toScVal(arg: unknown): xdr.ScVal {
-    if (arg instanceof xdr.ScVal) {
-      return arg as xdr.ScVal;
-    }
-    if (typeof arg === 'string') {
-      return Address.fromString(arg).toScVal();
-    }
-    if (typeof arg === 'number' || typeof arg === 'bigint') {
-      return xdr.ScVal.scvU64(new (xdr as any).Uint64(BigInt(arg)));
-    }
-    throw new Error(`Unsupported simulation argument: ${typeof arg}`);
-  }
-
-  const tx = new TransactionBuilder(simulationSource, {
+  return new TransactionBuilder(simulationSource, {
     fee: '0',
     networkPassphrase: NETWORK_PASSPHRASE,
   })
@@ -62,14 +51,23 @@ export async function simulateRead(method: string, args: unknown[]): Promise<xdr
       Operation.invokeHostFunction({
         func: xdr.HostFunction.hostFunctionTypeInvokeContract(
           new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(CONTRACT_ADDRESS).toScAddress(),
+            contractAddress: Address.fromString(contractId).toScAddress(),
             functionName: method,
-            args: args.map(toScVal),
+            args: args.map(toSimulationScVal),
           }),
         ),
       }),
     )
     .build();
+}
+
+/**
+ * Run a read-only simulation of a Soroban contract call.
+ * No transaction is signed or submitted.
+ */
+export async function simulateRead(method: string, args: unknown[]): Promise<xdr.ScVal> {
+  const server = getRpcServer();
+  const tx = buildSimulationTransaction(CONTRACT_ADDRESS, method, args);
 
   const sim = await server.simulateTransaction(tx) as any;
   if (sim.error) {
@@ -99,28 +97,7 @@ export async function simulateContractCallFor(
   args: unknown[] = [],
 ): Promise<ScValResult> {
   const server = getRpcServer();
-  const keypair = Keypair.random();
-  const simulationSource: any = {
-    accountId: () => keypair.publicKey(),
-    sequenceNumber: () => '0',
-    incrementSequenceNumber: () => { /* no-op */ },
-  };
-  const tx = new TransactionBuilder(simulationSource, {
-    fee: '0',
-    networkPassphrase: NETWORK_PASSPHRASE,
-  })
-    .addOperation(
-      Operation.invokeHostFunction({
-        func: xdr.HostFunction.hostFunctionTypeInvokeContract(
-          new xdr.InvokeContractArgs({
-            contractAddress: Address.fromString(contractId).toScAddress(),
-            functionName: method,
-            args: [],
-          }),
-        ),
-      }),
-    )
-    .build();
+  const tx = buildSimulationTransaction(contractId, method, args);
   const sim = await server.simulateTransaction(tx) as any;
   if (sim.error) throw new Error(String(sim.error));
   if (!sim.result?.retval) throw new Error('No result');
