@@ -5,7 +5,7 @@ vi.mock('../rpc', () => ({
   simulateContractCallFor: vi.fn(),
 }));
 
-import { simulateContractCallFor } from '../rpc';
+import { buildSimulationTransaction, simulateContractCallFor } from '../rpc';
 const mockSimulate = simulateContractCallFor as ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -14,6 +14,16 @@ beforeEach(() => {
 });
 
 describe('getTokenMetadata', () => {
+  it('keeps simulation arguments in the transaction call', () => {
+    const tx = buildSimulationTransaction(
+      'GADMINAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      'balance',
+      [7],
+    );
+    const operation = tx.operations[0] as any;
+    expect(operation.func().invokeContract().args()).toHaveLength(1);
+  });
+
   it('returns symbol and decimals from the contract', async () => {
     mockSimulate
       .mockResolvedValueOnce('USDC')   // symbol
