@@ -30,7 +30,7 @@ describe('getTokenMetadata', () => {
       .mockResolvedValueOnce(6);       // decimals
 
     const meta = await getTokenMetadata('CONTRACT_A');
-    expect(meta).toEqual({ symbol: 'USDC', decimals: 6 });
+    expect(meta).toEqual({ symbol: 'USDC', decimals: 6, isFallback: false });
   });
 
   it('caches the result and does not call simulate twice', async () => {
@@ -59,16 +59,45 @@ describe('getTokenMetadata', () => {
     expect(meta).toEqual(FALLBACK_METADATA);
   });
 
-  it('falls back to XLM/7 for empty symbol', async () => {
+  it('falls back to XLM/7 for empty symbol and labels the fallback', async () => {
     mockSimulate.mockResolvedValueOnce('').mockResolvedValueOnce(6);
     const meta = await getTokenMetadata('CONTRACT_EMPTY');
-    expect(meta.symbol).toBe('XLM');
+    expect(meta).toEqual({ symbol: 'XLM', decimals: 6, isFallback: true });
   });
 
-  it('falls back decimals to 7 for negative value', async () => {
+  it('falls back decimals to 7 for negative value and labels the fallback', async () => {
     mockSimulate.mockResolvedValueOnce('TOK').mockResolvedValueOnce(-1);
     const meta = await getTokenMetadata('CONTRACT_NEG');
-    expect(meta.decimals).toBe(7);
+    expect(meta).toEqual({ symbol: 'TOK', decimals: 7, isFallback: true });
+  });
+
+  it('accepts bigint decimals returned by older Soroban RPC payloads', async () => {
+    mockSimulate.mockResolvedValueOnce('XLM').mockResolvedValueOnce(7n);
+    await expect(getTokenMetadata('CONTRACT_BIGINT')).resolves.toEqual({
+      symbol: 'XLM',
+      decimals: 7,
+      isFallback: false,
+    });
+  });
+
+  it('dedupes concurrent reads for the same token into one symbol/decimals pair', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mockSimulate.mockImplementation(async (_id: string, method: string) => {
+      await gate;
+      return method === 'symbol' ? 'USDC' : 6;
+    });
+
+    const first = getTokenMetadata('CONTRACT_DEDUPE');
+    const second = getTokenMetadata('CONTRACT_DEDUPE');
+    release();
+    const [a, b] = await Promise.all([first, second]);
+
+    expect(a).toEqual({ symbol: 'USDC', decimals: 6, isFallback: false });
+    expect(b).toEqual(a);
+    expect(mockSimulate).toHaveBeenCalledTimes(2);
+    expect(mockSimulate).toHaveBeenCalledWith('CONTRACT_DEDUPE', 'symbol');
+    expect(mockSimulate).toHaveBeenCalledWith('CONTRACT_DEDUPE', 'decimals');
   });
 
   it('caches the fallback so simulate is not called again', async () => {

@@ -38,12 +38,16 @@ function formatDate(value?: string): string | null {
 
 function Progress({ contract, label, value }: { contract: EscrowContract; label: string; value: number }) {
   const percent = percentage(value, contract.totalAmount);
+  const { metadata } = useTokenMetadata(contract.token);
+  const formattedValue = formatAmountValue(value, metadata);
+  const formattedTotal = formatAmountValue(contract.totalAmount, metadata);
   return (
     <div className="stack" style={{ gap: 6 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <span>{label}</span>
         <strong>
-          {value} / {contract.totalAmount} {contract.token} ({percent}%)
+          <Amount value={value} token={contract.token} /> /{' '}
+          <Amount value={contract.totalAmount} token={contract.token} /> ({percent}%)
         </strong>
       </div>
       <div

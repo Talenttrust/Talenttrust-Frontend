@@ -8,6 +8,13 @@ import { useWallet } from '@/components/wallet/WalletProvider';
 import { escrowErrorMessage } from '@/lib/stellar/errors';
 import { useIsArbiter } from '@/lib/stellar/useIsArbiter';
 
+const rpcMock = vi.hoisted(() => ({ simulateContractCallFor: vi.fn() }));
+
+vi.mock('@/lib/stellar/rpc', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/stellar/rpc')>();
+  return { ...actual, simulateContractCallFor: rpcMock.simulateContractCallFor };
+});
+
 vi.mock('@/components/wallet/WalletProvider');
 vi.mock('@/lib/stellar/useIsArbiter', () => ({ useIsArbiter: vi.fn(() => false) }));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

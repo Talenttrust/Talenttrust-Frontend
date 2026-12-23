@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import type { EscrowContract } from '@/lib/api';
+import { Amount, formatAmountValue } from '@/components/Amount';
 import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';
 import { AddressBadge } from '@/components/AddressBadge';
 
@@ -47,12 +48,18 @@ export function EscrowCard({
   onResolve,
   onRate,
 }: EscrowCardProps) {
+  const { metadata } = useTokenMetadata(contract.token);
   const next = contract.milestones.find((m) => !m.released);
   const active = contract.status === 'Created' || contract.status === 'Funded';
   const pct = contract.totalAmount
     ? Math.min(100, Math.max(0, Math.round((contract.releasedAmount / contract.totalAmount) * 100)))
     : 0;
-  const progressValueText = `${contract.releasedAmount} of ${contract.totalAmount} ${contract.token} released`;
+  const remaining = contract.totalAmount - contract.fundedAmount;
+  const held = contract.fundedAmount - contract.releasedAmount;
+  const formattedReleased = formatAmountValue(contract.releasedAmount, metadata);
+  const formattedTotal = formatAmountValue(contract.totalAmount, metadata);
+  const formattedRemaining = formatAmountValue(remaining, metadata);
+  const progressValueText = `${formattedReleased} of ${formattedTotal} released`;
   const headingId = `escrow-heading-${contract.id}`;
 
   return (
@@ -100,8 +107,9 @@ export function EscrowCard({
       </div>
 
       <p className="small muted" style={{ margin: '8px 0 0' }}>
-        Released {contract.releasedAmount} / {contract.totalAmount} {contract.token} &middot; In escrow{' '}
-        {contract.fundedAmount - contract.releasedAmount} {contract.token}
+        Released <Amount value={contract.releasedAmount} token={contract.token} /> /{' '}
+        <Amount value={contract.totalAmount} token={contract.token} /> &middot; In escrow{' '}
+        <Amount value={held} token={contract.token} />
       </p>
 
       <MilestoneTimeline
@@ -133,14 +141,14 @@ export function EscrowCard({
             type="button"
             className="btn btn-primary btn-sm"
             disabled={busy}
-            aria-label={`Fund ${contract.totalAmount - contract.fundedAmount} ${contract.token} for escrow #${contract.id} ${contract.title}`}
+            aria-label={`Fund ${formattedRemaining} for escrow #${contract.id} ${contract.title}`}
             aria-describedby={headingId}
-            onClick={() => onFund?.(contract, contract.totalAmount - contract.fundedAmount)}
+            onClick={() => onFund?.(contract, remaining)}
           >
-            Fund {contract.totalAmount - contract.fundedAmount} {contract.token}
+            Fund <Amount value={remaining} token={contract.token} />
           </button>
         )}
-        {active && next && contract.fundedAmount - contract.releasedAmount >= next.amount && (
+        {active && next && held >= next.amount && (
           <button
             type="button"
             className="btn btn-primary btn-sm"

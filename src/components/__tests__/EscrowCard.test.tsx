@@ -6,20 +6,22 @@ import 'vitest-axe/extend-expect';
 import { EscrowCard } from '../escrow/EscrowCard';
 import type { EscrowContract } from '@/lib/api';
 
+const XLM = 10_000_000;
+
 const mockCreatedContract: EscrowContract = {
   id: 4,
   title: 'Website redesign',
   client: 'GCLIENT123456789012345678901234567890123456789012345678',
   freelancer: 'GFREELANCER123456789012345678901234567890123456789012',
   token: 'XLM',
-  totalAmount: 1000,
-  fundedAmount: 0,
-  releasedAmount: 0,
+  totalAmount: 1000 * XLM,
+  fundedAmount: 0 * XLM,
+  releasedAmount: 0 * XLM,
   status: 'Created',
   reputationIssued: false,
   milestones: [
-    { index: 0, title: 'Design', amount: 300, released: false },
-    { index: 1, title: 'Build', amount: 700, released: false },
+    { index: 0, title: 'Design', amount: 300 * XLM, released: false },
+    { index: 1, title: 'Build', amount: 700 * XLM, released: false },
   ],
 };
 
@@ -27,11 +29,11 @@ const mockFundedContract: EscrowContract = {
   ...mockCreatedContract,
   id: 5,
   status: 'Funded',
-  fundedAmount: 1000,
-  releasedAmount: 300,
+  fundedAmount: 1000 * XLM,
+  releasedAmount: 300 * XLM,
   milestones: [
-    { index: 0, title: 'Design', amount: 300, released: true },
-    { index: 1, title: 'Build', amount: 700, released: false },
+    { index: 0, title: 'Design', amount: 300 * XLM, released: true },
+    { index: 1, title: 'Build', amount: 700 * XLM, released: false },
   ],
 };
 
@@ -39,20 +41,20 @@ const mockDisputedContract: EscrowContract = {
   ...mockCreatedContract,
   id: 6,
   status: 'Disputed',
-  fundedAmount: 1000,
-  releasedAmount: 300,
+  fundedAmount: 1000 * XLM,
+  releasedAmount: 300 * XLM,
 };
 
 const mockCompletedContract: EscrowContract = {
   ...mockCreatedContract,
   id: 7,
   status: 'Completed',
-  fundedAmount: 1000,
-  releasedAmount: 1000,
+  fundedAmount: 1000 * XLM,
+  releasedAmount: 1000 * XLM,
   reputationIssued: false,
   milestones: [
-    { index: 0, title: 'Design', amount: 300, released: true },
-    { index: 1, title: 'Build', amount: 700, released: true },
+    { index: 0, title: 'Design', amount: 300 * XLM, released: true },
+    { index: 1, title: 'Build', amount: 700 * XLM, released: true },
   ],
 };
 
@@ -90,7 +92,7 @@ describe('EscrowCard Semantics & Attributes', () => {
     expect(progressbar).toHaveAttribute('aria-valuemin', '0');
     expect(progressbar).toHaveAttribute('aria-valuemax', '100');
     expect(progressbar).toHaveAttribute('aria-valuenow', '30');
-    expect(progressbar).toHaveAttribute('aria-valuetext', '300 of 1000 XLM released');
+    expect(progressbar).toHaveAttribute('aria-valuetext', '300 XLM of 1000 XLM released');
   });
 
   it('renders heading with h3 semantics and card id/title', () => {
@@ -159,7 +161,7 @@ describe('EscrowCard Accessible Names for Action Buttons', () => {
 
     await user.click(fundBtn);
     expect(onFund).toHaveBeenCalledTimes(1);
-    expect(onFund).toHaveBeenCalledWith(mockCreatedContract, 1000);
+    expect(onFund).toHaveBeenCalledWith(mockCreatedContract, 1000 * XLM);
   });
 
   it('asserts contextual accessible name on release next button', async () => {

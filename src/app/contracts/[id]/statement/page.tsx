@@ -5,6 +5,7 @@ import { site, explorerUrl } from '@/lib/site';
 import { api, ApiError, type EscrowContract } from '@/lib/api';
 import { parseContract, unwrapData } from '@/lib/schemas';
 import { buildStatement } from '@/lib/statement';
+import { Amount, TokenSymbol } from '@/components/Amount';
 import { PrintButton } from '@/components/PrintButton';
 import { StatementDownloads } from '@/components/StatementDownloads';
 import { reconcile } from '@/lib/statementExport';
@@ -65,17 +66,22 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           #{statement.id} {statement.title}
         </h1>
         <p className="muted">
-          Status: <strong>{statement.inProgress ? 'In progress' : statement.status}</strong> &middot; {statement.token} &middot;
-          Stellar {site.network}
+          Status: <strong>{statement.inProgress ? 'In progress' : statement.status}</strong> &middot;{' '}
+          <TokenSymbol token={statement.token} /> &middot; Stellar {site.network}
         </p>
       </header>
 
       {!reconciliation.ok && (
         <p role="alert" className="alert alert-error">
           This statement does not reconcile to the escrow budget.
-          {reconciliation.difference === null
-            ? ' One or more amounts are invalid.'
-            : ` Ledger minus budget: ${reconciliation.difference} ${statement.token}.`}
+          {reconciliation.difference === null ? (
+            ' One or more amounts are invalid.'
+          ) : (
+            <>
+              {' '}Ledger minus budget:{' '}
+              <Amount value={reconciliation.difference} token={statement.token} />.
+            </>
+          )}
           {' '}Check the ledger before relying on this statement; exports include this warning result.
         </p>
       )}
@@ -139,7 +145,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
                 <th scope="col">Item</th>
                 <th scope="col">Payee</th>
                 <th scope="col" className="num">
-                  Amount ({statement.token})
+                  Amount
                 </th>
               </tr>
             </thead>
@@ -158,7 +164,9 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
                       {line.note && <span className="statement-note"> — {line.note}</span>}
                     </td>
                     <td style={{ textTransform: 'capitalize' }}>{line.to === 'escrow' ? 'Escrow' : line.to}</td>
-                    <td className="num mono">{line.amount}</td>
+                    <td className="num mono">
+                      <Amount value={line.amount} token={statement.token} />
+                    </td>
                   </tr>
                 ))
               )}
@@ -169,7 +177,9 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
                   Total accounted for
                 </th>
                 <td className="num mono">
-                  <strong>{totals.total}</strong>
+                  <strong>
+                    <Amount value={totals.total} token={statement.token} />
+                  </strong>
                 </td>
               </tr>
             </tfoot>
@@ -180,25 +190,25 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           <div>
             <span className="muted small">Paid to freelancer</span>
             <strong className="mono">
-              {totals.toFreelancer} {statement.token}
+              <Amount value={totals.toFreelancer} token={statement.token} />
             </strong>
           </div>
           <div>
             <span className="muted small">Refunded to client</span>
             <strong className="mono">
-              {totals.toClient} {statement.token}
+              <Amount value={totals.toClient} token={statement.token} />
             </strong>
           </div>
           <div>
             <span className="muted small">Still in escrow / unfunded</span>
             <strong className="mono">
-              {totals.held} {statement.token}
+              <Amount value={totals.held} token={statement.token} />
             </strong>
           </div>
           <div>
             <span className="muted small">Total budget</span>
             <strong className="mono">
-              {totals.total} {statement.token}
+              <Amount value={totals.total} token={statement.token} />
             </strong>
           </div>
         </div>
