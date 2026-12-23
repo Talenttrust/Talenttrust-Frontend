@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EscrowDashboard } from '@/components/EscrowDashboard';
 import { WalletProvider } from '@/components/wallet/WalletProvider';
 import { escrow } from '@/test/fixtures';
-import * as freighterWallet from '@/lib/stellar/freighterWallet';
+import * as freighter from '@/lib/stellar/freighter';
 import * as network from '@/lib/stellar/network';
 
 const CLIENT = 'GCLIENTAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -29,7 +29,7 @@ vi.mock('@stellar/freighter-api', () => ({
   },
 }));
 
-vi.mock('@/lib/stellar/freighterWallet');
+vi.mock('@/lib/stellar/freighter');
 vi.mock('@/lib/stellar/network');
 
 vi.mock('next/navigation', () => ({
@@ -52,10 +52,10 @@ describe('EscrowDashboard with shared WalletProvider', () => {
     mockWatcherCallback = null;
     localStorage.clear();
     vi.mocked(network.expectedPassphrase).mockReturnValue('Test SDF Network ; September 2015');
-    vi.mocked(freighterWallet.isInstalled).mockResolvedValue(true);
-    vi.mocked(freighterWallet.isAllowedSafe).mockResolvedValue(false);
-    vi.mocked(freighterWallet.getAddressSafe).mockResolvedValue('');
-    vi.mocked(freighterWallet.getNetworkPassphrase).mockResolvedValue('Test SDF Network ; September 2015');
+    vi.mocked(freighter.isInstalled).mockResolvedValue(true);
+    vi.mocked(freighter.isAllowed).mockResolvedValue(false);
+    vi.mocked(freighter.getAddress).mockResolvedValue('');
+    vi.mocked(freighter.getNetworkDetails).mockResolvedValue({ network: 'TESTNET', networkPassphrase: 'Test SDF Network ; September 2015' });
 
     vi.stubGlobal(
       'fetch',

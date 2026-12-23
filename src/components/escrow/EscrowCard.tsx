@@ -5,9 +5,7 @@ import Link from 'next/link';
 import type { EscrowContract } from '@/lib/api';
 import { Amount, formatAmountValue } from '@/components/Amount';
 import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';
-import { useTokenMetadata } from '@/hooks/useTokenMetadata';
-
-const short = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}...${a.slice(-4)}` : a);
+import { AddressBadge } from '@/components/AddressBadge';
 
 export interface EscrowCardProps {
   contract: EscrowContract;
@@ -85,11 +83,15 @@ export function EscrowCard({
         </div>
       </div>
 
-      <p className="small muted" style={{ margin: '6px 0 12px' }}>
-        Client <span className="mono">{short(contract.client)}</span>{' '}
+      <p className="small muted address-parties" style={{ margin: '6px 0 12px' }}>
+        Client <AddressBadge address={contract.client} label="Client" copyLabel="Copy client address" />{' '}
         <span aria-hidden="true">&rarr; Freelancer </span>
         <span className="sr-only">pays freelancer </span>
-        <span className="mono">{short(contract.freelancer)}</span>
+        <AddressBadge
+          address={contract.freelancer}
+          label="Freelancer"
+          copyLabel="Copy freelancer address"
+        />
       </p>
 
       <div

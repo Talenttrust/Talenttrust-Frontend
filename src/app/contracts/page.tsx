@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { EscrowDashboard } from '@/components/EscrowDashboard';
+import { OnboardingChecklist } from '@/components/onboarding/OnboardingChecklist';
 import { site } from '@/lib/site';
 
 export const metadata: Metadata = { title: 'Escrows' };
@@ -15,12 +16,14 @@ export default function ContractsPage() {
           <a href={site.apiUrl} target="_blank" rel="noreferrer">
             {site.apiUrl.replace('https://', '')}
           </a>
-          .
+          .{' '}
+          <a href="/contracts/onchain">Browse your on-chain escrows →</a>
         </p>
       </div>
       {/* useSearchParams needs a Suspense boundary for the static build */}
       <Suspense fallback={<div className="card muted">Loading escrows...</div>}>
         <EscrowDashboard />
+        <OnboardingChecklist />
       </Suspense>
     </div>
   );

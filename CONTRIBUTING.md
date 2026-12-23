@@ -30,7 +30,10 @@ npx vitest run src/lib/__tests__/commands.test.ts -t "malformed JSON"  # tests w
 npx vitest                                            # watch mode, re-runs affected tests on change
 ```
 
-`npm test` also runs `node scripts/check-links.mjs`, which verifies that internal links map to real App Router routes. Run it before pushing if you add or rename pages.
+`npm test` also runs two fast source checks before Vitest:
+
+- `node scripts/check-links.mjs` verifies that internal links map to real App Router routes. Run it before pushing if you add or rename pages.
+- `node scripts/check-source-integrity.mjs` scans tracked `src/**/*.{ts,tsx}` and `scripts/*.mjs` for merge artefacts that TypeScript still compiles: escaped template literals (`\( {` and `\){`), leftover conflict markers (`<<<<<<<`, `=======`, `>>>>>>>` at line start), and identical single-line `import` statements repeated in one file. Each hit is printed as `path:line rule` and fails the check. The matcher is unit-tested in `src/lib/__tests__/sourceIntegrity.test.ts`.
 
 ### Module alias `@/`
 

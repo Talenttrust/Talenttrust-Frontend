@@ -6,18 +6,26 @@ import {
   useEffect,
   useReducer,
   useRef,
+  useState,
   useCallback,
   ReactNode,
 } from 'react';
 import {
   isInstalled,
-  getAddressSafe,
-  getNetworkPassphrase,
-  requestAccessSafe,
-  isAllowedSafe,
-  signTransactionSafe,
-} from '@/lib/stellar/freighterWallet';
+  isAllowed,
+  getAddress,
+  getNetworkDetails,
+  requestAccess,
+  signTransaction,
+} from '@/lib/stellar/freighter';
 import { expectedPassphrase } from '@/lib/stellar/network';
+import {
+  getAuthToken,
+  logout as authLogout,
+  setActiveAuthAddress,
+  signIn as authSignIn,
+  subscribeAuth,
+} from '@/lib/auth';
 import { WatchWalletChanges } from '@stellar/freighter-api';
 
 export type WalletState =
@@ -66,10 +74,15 @@ export interface WalletContextValue {
   address: string | null;
   isConnecting: boolean;
   error: string | null;
+  isAuthenticated: boolean;
+  isSigningIn: boolean;
+  authError: string | null;
   connect: () => Promise<void>;
   disconnect: () => void;
   refresh: () => Promise<void>;
   signTx: (xdr: string, networkPassphrase: string) => Promise<string>;
+  signIn: () => Promise<void>;
+  signOut: () => Promise<void>;
 }
 
 const WalletContext = createContext<WalletContextValue | undefined>(undefined);
@@ -118,6 +131,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(walletReducer, initialState);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const [, setAuthVersion] = useState(0);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const prevAddressRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return subscribeAuth(() => {
+      setAuthVersion((v) => v + 1);
+    });
+  }, []);
 
   const checkWallet = useCallback(async () => {
     try {
@@ -127,14 +150,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const allowed = await isAllowedSafe();
+      const allowed = await isAllowed();
       if (!allowed) {
         dispatch({ type: 'SET_DISCONNECTED' });
         return;
       }
 
-      const address = await getAddressSafe();
-      const passphrase = await getNetworkPassphrase();
+      const address = await getAddress();
+      const { networkPassphrase: passphrase } = await getNetworkDetails();
 
       if (!address) {
         dispatch({ type: 'SET_DISCONNECTED' });
@@ -167,14 +190,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const result = await requestAccessSafe();
+      const result = await requestAccess();
       if (result.error) {
-        dispatch({ type: 'SET_ERROR', message: result.error });
+        dispatch({ type: 'SET_ERROR', message: result.error.message });
         return;
       }
 
       const address = result.address;
-      const passphrase = await getNetworkPassphrase();
+      const { networkPassphrase: passphrase } = await getNetworkDetails();
       if (!passphrase) {
         dispatch({ type: 'SET_NETWORK_UNREADABLE', address });
         return;
@@ -192,6 +215,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const disconnect = useCallback(() => {
+    const previous = prevAddressRef.current;
+    prevAddressRef.current = null;
+    if (previous) {
+      void authLogout(previous);
+    } else {
+      setActiveAuthAddress(null);
+    }
+    setAuthError(null);
     dispatch({ type: 'SET_DISCONNECTED' });
     writeAutoconnect(false);
   }, []);
@@ -201,14 +232,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [checkWallet]);
 
   const signTx = useCallback(async (xdr: string, networkPassphrase: string): Promise<string> => {
-    const result = await signTransactionSafe(xdr, { networkPassphrase });
-    if (result.error) {
-      throw new Error(result.error);
-    }
-    if (!result.signedXdr) {
-      throw new Error('Freighter did not return a signed transaction.');
-    }
-    return result.signedXdr;
+    return signTransaction(xdr, { networkPassphrase });
   }, []);
 
   useEffect(() => {
@@ -318,6 +342,36 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const isConnecting = state.type === 'connecting';
   const error = state.type === 'error' ? state.message : null;
 
+  useEffect(() => {
+    const previous = prevAddressRef.current;
+    if (previous && previous !== address) {
+      void authLogout(previous);
+      setAuthError(null);
+    }
+    setActiveAuthAddress(address);
+    prevAddressRef.current = address;
+  }, [address]);
+
+  const isAuthenticated = Boolean(address && getAuthToken(address));
+
+  const signIn = useCallback(async () => {
+    if (!address) return;
+    setIsSigningIn(true);
+    setAuthError(null);
+    try {
+      await authSignIn(address);
+    } catch (e) {
+      setAuthError((e as Error).message || 'Failed to sign in with wallet.');
+    } finally {
+      setIsSigningIn(false);
+    }
+  }, [address]);
+
+  const signOut = useCallback(async () => {
+    setAuthError(null);
+    await authLogout(address ?? undefined);
+  }, [address]);
+
   return (
     <WalletContext.Provider
       value={{
@@ -325,10 +379,15 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         address,
         isConnecting,
         error,
+        isAuthenticated,
+        isSigningIn,
+        authError,
         connect,
         disconnect,
         refresh,
         signTx,
+        signIn,
+        signOut,
       }}
     >
       {children}

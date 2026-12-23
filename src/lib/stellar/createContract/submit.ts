@@ -13,7 +13,7 @@
 
 import type { Transaction } from '@stellar/stellar-sdk';
 import { getRpcServer } from './escrow';
-import { signTransaction } from './freighter';
+import { signTransaction } from '../freighter';
 import { parseContractError } from '../errors';
 import { stellarConfig } from '@/lib/stellar/config';
 import {
@@ -46,7 +46,7 @@ export async function simulateSignSubmit(
       pollIntervalMs: POLL_INTERVAL_MS,
       ...options,
       server: options.server ?? (getRpcServer() as never),
-      sign: options.sign ?? ((xdr, opts) => signTransaction(xdr, opts.networkPassphrase)),
+      sign: options.sign ?? signTransaction,
       networkPassphrase: options.networkPassphrase ?? stellarConfig.passphrase,
       errorLabel: options.errorLabel ?? 'Transaction rejected by the network',
     });
