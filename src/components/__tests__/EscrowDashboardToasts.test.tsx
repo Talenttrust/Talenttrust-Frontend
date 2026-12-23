@@ -86,8 +86,10 @@ describe('EscrowDashboard toasts', () => {
   it('shows a success toast and a View escrow action after creating an escrow', async () => {
     await renderWith([], () => reply({ data: contract() }));
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText('Client address'), 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF');
-    await user.type(screen.getByLabelText('Freelancer address'), 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC6PV');
+    await user.click(screen.getByLabelText('Client address'));
+    await user.paste('GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF');
+    await user.click(screen.getByLabelText('Freelancer address'));
+    await user.paste('GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC6PV');
     await user.click(screen.getByRole('button', { name: 'Create escrow' }));
 
     expect(await screen.findByText('Escrow #7 created')).toBeInTheDocument();
