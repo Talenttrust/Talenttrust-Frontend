@@ -22,9 +22,13 @@ import { TX_TIMEOUT_SECONDS } from '@/lib/stellar/escrow';
 
 // ── Mock the RPC server ────────────────────────────────────────────────────
 const { mockGetAccount } = vi.hoisted(() => ({ mockGetAccount: vi.fn() }));
-vi.mock('./rpcServer', () => ({
-  getRpcServer: () => ({ getAccount: mockGetAccount }),
-}));
+vi.mock('../rpc', async (importOriginal) => {
+  const rpc = await importOriginal<typeof import('../rpc')>();
+  return {
+    ...rpc,
+    getRpcServer: () => ({ getAccount: mockGetAccount }),
+  };
+});
 
 import { buildCreateContractTx } from './escrow';
 

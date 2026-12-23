@@ -13,44 +13,41 @@ import { Account, Operation, rpc as StellarRpc, Transaction, TransactionBuilder,
 const {
   mockPrepareTransaction, mockSendTransaction, mockGetTransaction, mockSignTransaction,
   mockActionSimulate, mockActionSend, mockActionGet, mockAssemble,
-} = vi.hoisted(() => ({
-  mockPrepareTransaction: vi.fn(),
-  mockSendTransaction: vi.fn(),
-  mockGetTransaction: vi.fn(),
-  mockSignTransaction: vi.fn(),
-  mockActionSimulate: vi.fn(),
-  mockActionSend: vi.fn(),
-  mockActionGet: vi.fn(),
-  mockAssemble: vi.fn(),
-}));
+} = vi.hoisted(() => {
+  const mockSendTransaction = vi.fn();
+  const mockGetTransaction = vi.fn();
+  return {
+    mockPrepareTransaction: vi.fn(),
+    mockSendTransaction,
+    mockGetTransaction,
+    mockSignTransaction: vi.fn(),
+    mockActionSimulate: vi.fn(),
+    mockActionSend: mockSendTransaction,
+    mockActionGet: mockGetTransaction,
+    mockAssemble: vi.fn(),
+  };
+});
 
 vi.mock('@stellar/stellar-sdk', async (importOriginal) => {
   const sdk = await importOriginal<typeof import('@stellar/stellar-sdk')>();
   return { ...sdk, rpc: { ...sdk.rpc, assembleTransaction: mockAssemble } };
 });
 
-vi.mock('../rpc', () => ({
-  NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
-  getRpcServer: () => ({
-    simulateTransaction: mockActionSimulate,
-    sendTransaction: mockActionSend,
-    getTransaction: mockActionGet,
-  }),
-}));
-
-vi.mock('../freighter', () => ({ signTransaction: mockSignTransaction }));
-
-vi.mock('./escrow', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('./escrow')>();
+vi.mock('../rpc', async (importOriginal) => {
+  const rpc = await importOriginal<typeof import('../rpc')>();
   return {
-    ...orig,
+    ...rpc,
+    NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
     getRpcServer: () => ({
       prepareTransaction: mockPrepareTransaction,
+      simulateTransaction: mockActionSimulate,
       sendTransaction: mockSendTransaction,
       getTransaction: mockGetTransaction,
     }),
   };
 });
+
+vi.mock('../freighter', () => ({ signTransaction: mockSignTransaction }));
 
 import { simulateSignSubmit } from './submit';
 import { simulateSignSubmit as submitAction } from '../submit';
