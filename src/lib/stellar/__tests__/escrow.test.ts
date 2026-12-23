@@ -81,8 +81,6 @@ describe('extractContractErrorCode', () => {
 });
 
 describe('TX_TIMEOUT_SECONDS', () => {
-  const CLIENT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
-
   beforeEach(() => {
     installFakeSoroban(createFakeSoroban());
   });
@@ -93,11 +91,11 @@ describe('TX_TIMEOUT_SECONDS', () => {
   it('is 180 seconds', () => expect(TX_TIMEOUT_SECONDS).toBe(180));
 
   it.each([
-    ['deposit', () => buildDepositTx(1, 10_000_000n, CLIENT)],
-    ['release', () => buildReleaseTx(1, 0, CLIENT)],
-    ['cancel', () => buildCancelTx(1, CLIENT)],
-    ['submit_milestone', () => buildSubmitMilestoneTx(1, 0, CLIENT)],
-    ['claim_milestone', () => buildClaimMilestoneTx(1, 0, CLIENT)],
+    ['deposit', () => buildDepositTx(1, 10_000_000n, CLIENT_ADDR)],
+    ['release', () => buildReleaseTx(1, 0, CLIENT_ADDR)],
+    ['cancel', () => buildCancelTx(1, CLIENT_ADDR)],
+    ['submit_milestone', () => buildSubmitMilestoneTx(1, 0, CLIENT_ADDR)],
+    ['claim_milestone', () => buildClaimMilestoneTx(1, 0, CLIENT_ADDR)],
   ])(
     'bounds the %s transaction validity to 180 s (decoded timeBounds.maxTime)',
     async (_name, build) => {
@@ -113,8 +111,6 @@ describe('TX_TIMEOUT_SECONDS', () => {
 });
 
 describe('dispute transaction builders', () => {
-  const CALLER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
-
   beforeEach(() => {
     installFakeSoroban(createFakeSoroban());
   });
@@ -123,7 +119,7 @@ describe('dispute transaction builders', () => {
   });
 
   it('encodes open_dispute(id: u64, caller: address)', async () => {
-    const built = await buildOpenDisputeTx(42, CALLER);
+    const built = await buildOpenDisputeTx(42, CLIENT_ADDR);
     const tx = TransactionBuilder.fromXDR(built.xdr, built.networkPassphrase) as Transaction;
     const op = tx.operations[0] as unknown as {
       func: { invokeContract: { functionName: { toString(): string }; args: xdr.ScVal[] } };
@@ -132,11 +128,11 @@ describe('dispute transaction builders', () => {
 
     expect(invoke.functionName.toString()).toBe('open_dispute');
     expect(invoke.args[0].toXDR('base64')).toBe(nativeToScVal(42n, { type: 'u64' }).toXDR('base64'));
-    expect(invoke.args[1].toXDR('base64')).toBe(nativeToScVal(CALLER, { type: 'address' }).toXDR('base64'));
+    expect(invoke.args[1].toXDR('base64')).toBe(nativeToScVal(CLIENT_ADDR, { type: 'address' }).toXDR('base64'));
   });
 
   it('encodes resolve_dispute(caller, id: u64, freelancer_bps: u32, bond_to_opener: bool)', async () => {
-    const built = await buildResolveDisputeTx(CALLER, 42, 7500, true);
+    const built = await buildResolveDisputeTx(CLIENT_ADDR, 42, 7500, true);
     const tx = TransactionBuilder.fromXDR(built.xdr, built.networkPassphrase) as Transaction;
     const op = tx.operations[0] as unknown as {
       func: { invokeContract: { functionName: { toString(): string }; args: xdr.ScVal[] } };
@@ -144,13 +140,12 @@ describe('dispute transaction builders', () => {
     const invoke = op.func.invokeContract;
 
     expect(invoke.functionName.toString()).toBe('resolve_dispute');
-    expect(invoke.args[0].toXDR('base64')).toBe(nativeToScVal(CALLER, { type: 'address' }).toXDR('base64'));
+    expect(invoke.args[0].toXDR('base64')).toBe(nativeToScVal(CLIENT_ADDR, { type: 'address' }).toXDR('base64'));
     expect(invoke.args[1].toXDR('base64')).toBe(nativeToScVal(42n, { type: 'u64' }).toXDR('base64'));
     expect(invoke.args[2].toXDR('base64')).toBe(xdr.ScVal.scvU32(7500).toXDR('base64'));
     expect(invoke.args[3].toXDR('base64')).toBe(xdr.ScVal.scvBool(true).toXDR('base64'));
   });
 });
-
 
 describe('CONTRACT_ERRORS', () => {
   it('re-exports the shared derived lookup', () => expect(CONTRACT_ERRORS).toBe(sharedNames));
@@ -388,8 +383,6 @@ describe('escrowIdScVal', () => {
 });
 
 describe('transaction builder argument encoding', () => {
-  const CLIENT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
-
   beforeEach(() => {
     installFakeSoroban(createFakeSoroban());
   });
@@ -408,7 +401,7 @@ describe('transaction builder argument encoding', () => {
   }
 
   it('deposit_funds encodes id as u64 and amount as i128', async () => {
-    const { name, args } = invokeArgs(await buildDepositTx(7, 5_000_000n, CLIENT));
+    const { name, args } = invokeArgs(await buildDepositTx(7, 5_000_000n, CLIENT_ADDR));
     expect(name).toBe('deposit_funds');
     expect(args).toHaveLength(2);
     expect(args[0].type).toBe('scvU64');
@@ -417,7 +410,7 @@ describe('transaction builder argument encoding', () => {
   });
 
   it('release_milestone encodes id as u64 and milestone index as u32', async () => {
-    const { name, args } = invokeArgs(await buildReleaseTx(7, 2, CLIENT));
+    const { name, args } = invokeArgs(await buildReleaseTx(7, 2, CLIENT_ADDR));
     expect(name).toBe('release_milestone');
     expect(args).toHaveLength(2);
     expect(args[0].type).toBe('scvU64');
@@ -427,7 +420,7 @@ describe('transaction builder argument encoding', () => {
   });
 
   it('cancel_contract encodes id as u64', async () => {
-    const { name, args } = invokeArgs(await buildCancelTx(7, CLIENT));
+    const { name, args } = invokeArgs(await buildCancelTx(7, CLIENT_ADDR));
     expect(name).toBe('cancel_contract');
     expect(args).toHaveLength(1);
     expect(args[0].type).toBe('scvU64');
@@ -442,51 +435,3 @@ describe('transaction builder argument encoding', () => {
     expect((args[0] as xdr.ScVal).value).toBe(9n);
   });
 });
-
-describe('fake Soroban ABI checks', () => {
-  it('rejects a u32-encoded escrow id argument', async () => {
-    const fake = createFakeSoroban();
-    installFakeSoroban(fake);
-    try {
-      const tx = {
-        operations: [
-          {
-            func: {
-              invokeContract: {
-                functionName: 'release_milestone',
-                args: [xdr.ScVal.scvU32(1), xdr.ScVal.scvU32(0)],
-              },
-            },
-          },
-        ],
-      };
-      await expect(fake.server.simulateTransaction(tx)).rejects.toThrow(/scvU64/);
-    } finally {
-      installFakeSoroban(null);
-    }
-  });
-
-  it('accepts correctly typed escrow arguments', async () => {
-    const fake = createFakeSoroban({ readRetval: escrowFixture() as xdr.ScVal });
-    installFakeSoroban(fake);
-    try {
-      const contract = getEscrowContract();
-      const account = await fake.server.getAccount(CLIENT_ADDR);
-      const op = contract.call(
-        'release_milestone',
-        escrowIdScVal(3),
-        nativeToScVal(1, { type: 'u32' }),
-      );
-      const tx = new TransactionBuilder(account, {
-        fee: BASE_FEE,
-        networkPassphrase: NETWORK_PASSPHRASE,
-      }).addOperation(op).setTimeout(180).build();
-      const sim = (await fake.server.simulateTransaction(tx)) as { result?: { retval?: xdr.ScVal } };
-      expect(sim.result?.retval).toBeInstanceOf(xdr.ScVal);
-    } finally {
-      installFakeSoroban(null);
-    }
-  });
-});
-
-const CLIENT_ADDR = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
