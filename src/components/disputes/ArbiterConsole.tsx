@@ -5,6 +5,7 @@ import { api, listContracts, type ApiError, type EscrowContract } from '@/lib/ap
 import { useOptionalWallet } from '@/components/wallet/WalletProvider';
 import { useIsArbiter } from '@/lib/stellar/useIsArbiter';
 import { ResolveDisputeForm } from '@/components/disputes/ResolveDisputeForm';
+import { EvidencePanel } from '@/components/disputes/EvidencePanel';
 import { useOptionalToast } from '@/components/toast/ToastProvider';
 
 function disputeOpenedAt(contract: EscrowContract): string | undefined {
@@ -190,6 +191,7 @@ export function ArbiterConsole() {
                   <dd><span className="mono">{contract.freelancer}</span></dd>
                 </div>
               </dl>
+              <EvidencePanel contractId={contract.id} />
               <ResolveDisputeForm
                 id={contract.id}
                 held={heldAmount(contract)}
