@@ -1,24 +1,18 @@
 import { site } from './site';
 import { clearAuthSession, getAuthToken } from './auth';
-import { parseContract, parseContractList, parseReputation, parseReputationPage, parseStats, unwrapData } from './schemas';
-import { parseContract, parseContractList, parseReputation, parseReviewList, parseStats, unwrapData } from './schemas';
-import {
-  parseContract,
-  parseContractList,
-  parseReputation,
-  parseRevisionList,
-  parseStats,
-  unwrapData,
-} from './schemas';
 import {
   parseContract,
   parseContractList,
   parseHistory,
   parseReputation,
+  parseReputationPage,
+  parseReviewList,
+  parseRevisionList,
   parseStats,
   unwrapData,
   type ActivityEvent,
 } from './schemas';
+import { ensureMockFetch } from './mockFetch';
 
 export interface Milestone {
   index: number;
@@ -336,11 +330,10 @@ export async function apiWithMeta<T>(path: string, init: ApiOptions = {}): Promi
 
     let res: Response;
     try {
-      const headers = new Headers(init.headers);
-      if (init.body !== undefined && !headers.has('content-type')) {
-        headers.set('content-type', 'application/json');
-      }
       const headers: Record<string, string> = {};
+      if (init.headers) {
+        new Headers(init.headers).forEach((value, key) => { headers[key] = value; });
+      }
       if (init.body !== undefined) {
         headers['content-type'] = 'application/json';
       }
@@ -350,9 +343,9 @@ export async function apiWithMeta<T>(path: string, init: ApiOptions = {}): Promi
           headers.authorization = `Bearer ${token}`;
         }
       }
+      await ensureMockFetch();
       res = await fetch(url, {
         method,
-        headers: Object.keys(headers).length > 0 ? headers : undefined,
         headers: init.body !== undefined || init.headers !== undefined ? headers : undefined,
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
         cache: 'no-store',
