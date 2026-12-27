@@ -11,7 +11,6 @@ import { site } from '../site';
 import { formatStroopsTrimmed } from './stroops';
 import { stellarConfig } from './config';
 import { parseContractError } from './errors';
-import { normalizeEvidenceHash, hexToBytes, EvidenceError, EVIDENCE_HASH_BYTES } from '../evidence';
 import {
   formatTtlDays,
   isStorageTtlLow,
@@ -28,11 +27,11 @@ import {
  */
 export const TX_TIMEOUT_SECONDS = 180;
 
-// Contract error codes
+// ── Contract error codes ────────────────────────────────────────────────────
 
 export { CONTRACT_ERRORS, extractContractErrorCode } from './errors';
 
-// On-chain types
+// ── On-chain types ──────────────────────────────────────────────────────────
 
 export type ContractStatus =
   | 'Created'
@@ -79,20 +78,7 @@ export const SUMMARY_BATCH_CAP = 20;
 /** Maximum IDs returned by one `get_client_escrows` / `get_freelancer_escrows` page. */
 export const PARTY_INDEX_PAGE_SIZE = 50;
 
-// Evidence types
-
-/**
- * One row from `get_evidence(id)`: the contract returns
- * `(Address, BytesN<32>, u64)` tuples, here `submitter`, the SHA-256 digest of
- * the evidence file as lowercase hex, and the submission time in unix seconds.
- */
-export type EvidenceEntry = {
-  submitter: string;
-  evidenceHash: string;
-  submittedAt: number;
-};
-
-// Contract address helper
+// ── Contract address helper ─────────────────────────────────────────────────
 
 const CONTRACT_ADDRESS = stellarConfig.contractId;
 
@@ -115,7 +101,7 @@ export function escrowIdScVal(id: number | bigint): xdr.ScVal {
   throw new TypeError('escrow id must be a non-negative safe integer or bigint');
 }
 
-// ScVal decoders
+// ── ScVal decoders ──────────────────────────────────────────────────────────
 
 export class EscrowDecodeError extends Error {
   constructor(field: string, received: unknown) {
@@ -134,11 +120,6 @@ function asRecord(value: unknown, field: string): Record<string, unknown> {
     return value as Record<string, unknown>;
   }
   if (value instanceof Map) return Object.fromEntries(value);
-  throw new EscrowDecodeError(field, value);
-}
-
-function asTuple(value: unknown, field: string): unknown[] {
-  if (Array.isArray(value) && value.length >= 3) return value;
   throw new EscrowDecodeError(field, value);
 }
 
@@ -206,54 +187,7 @@ export function decodeEscrow(raw: xdr.ScVal, id: number): OnChainEscrow {
   };
 }
 
-// Evidence decoders
-
-/**
- * Decode one `(Address, BytesN<32>, u64)` evidence tuple.
- * The hash is normalised to lowercase hex so it can be compared with a digest
- * computed in the browser.
- */
-export function decodeEvidenceEntry(raw: unknown, index = 0): EvidenceEntry {
-  const field = `evidence[${index}]`;
-  const tuple = asTuple(raw, field);
-  const [submitter, hash, submittedAt] = tuple;
-
-  if (typeof submitter !== 'string' || submitter.length === 0) {
-    throw new EscrowDecodeError(`${field}.submitter`, submitter);
-  }
-
-  let evidenceHash: string;
-  try {
-    evidenceHash = normalizeEvidenceHash(
-      hash as string | Uint8Array | ArrayLike<number>,
-    );
-  } catch {
-    throw new EscrowDecodeError(`${field}.evidence_hash`, hash);
-  }
-
-  const at =
-    typeof submittedAt === 'bigint' ? Number(submittedAt) : submittedAt;
-  if (typeof at !== 'number' || !Number.isFinite(at) || at < 0) {
-    throw new EscrowDecodeError(`${field}.submitted_at`, submittedAt);
-  }
-
-  return { submitter, evidenceHash, submittedAt: at };
-}
-
-/**
- * Decode the `get_evidence(id)` return value: a vector of evidence tuples,
- * empty when nothing has been submitted yet.
- */
-export function decodeEvidenceList(raw: unknown): EvidenceEntry[] {
-  if (raw === null || raw === undefined) return [];
-  if (!Array.isArray(raw)) throw new EscrowDecodeError('evidence', raw);
-  if (raw.length === 0) return [];
-  // A single tuple (rather than a vector of tuples) decodes the same way.
-  if (!Array.isArray(raw[0])) return [decodeEvidenceEntry(raw, 0)];
-  return raw.map((entry, index) => decodeEvidenceEntry(entry, index));
-}
-
-// Read helper
+// ── Read helper ─────────────────────────────────────────────────────────────
 
 export async function getContract(id: number): Promise<OnChainEscrow> {
   const idScVal = escrowIdScVal(id);
@@ -266,21 +200,7 @@ export async function getContract(id: number): Promise<OnChainEscrow> {
   }
 }
 
-/**
- * Read a contract's submitted dispute evidence (`get_evidence`).
- * Returns `[]` when no evidence has been attached yet.
- */
-export async function getEvidence(id: number): Promise<EvidenceEntry[]> {
-  try {
-    const retval = await simulateRead('get_evidence', [escrowIdScVal(id)]);
-    return decodeEvidenceList(scValToNative(retval));
-  } catch (err) {
-    if (err instanceof EscrowDecodeError) throw err;
-    throw new Error(parseContractError(err));
-  }
-}
-
-// Due-date reads
+// ── Due-date reads ──────────────────────────────────────────────────────────
 
 /**
  * Read one milestone's deadline (`get_milestone_due`) in unix seconds.
@@ -310,7 +230,7 @@ export async function getMilestoneDue(
  * Read every milestone deadline for a contract.
  *
  * A deadline read that fails (transient RPC error or a decode hiccup) yields
- * `null` for that index instead of failing the whole load - the milestone
+ * `null` for that index instead of failing the whole load — the milestone
  * simply renders without a due chip until the next refresh.
  */
 export async function getMilestoneDues(
@@ -324,7 +244,51 @@ export async function getMilestoneDues(
   );
 }
 
-// Party index + summary reads
+// ── Due-date reads ──────────────────────────────────────────────────────────
+
+/**
+ * Read one milestone's deadline (`get_milestone_due`) in unix seconds.
+ * Returns `null` when the contract reports no deadline for the index.
+ */
+export async function getMilestoneDue(
+  id: number,
+  index: number
+): Promise<number | null> {
+  try {
+    const retval = await simulateRead('get_milestone_due', [
+      nativeToScVal(id, { type: 'u32' }),
+      nativeToScVal(index, { type: 'u32' }),
+    ]);
+    const native = scValToNative(retval);
+    if (native === null || native === undefined) return null;
+    if (typeof native === 'bigint') return Number(native);
+    if (typeof native === 'number' && Number.isFinite(native)) return native;
+    throw new EscrowDecodeError(`milestones[${index}].due`, native);
+  } catch (err) {
+    if (err instanceof EscrowDecodeError) throw err;
+    throw new Error(parseContractError(err));
+  }
+}
+
+/**
+ * Read every milestone deadline for a contract.
+ *
+ * A deadline read that fails (transient RPC error or a decode hiccup) yields
+ * `null` for that index instead of failing the whole load — the milestone
+ * simply renders without a due chip until the next refresh.
+ */
+export async function getMilestoneDues(
+  id: number,
+  count: number
+): Promise<(number | null)[]> {
+  return Promise.all(
+    Array.from({ length: count }, (_, index) =>
+      getMilestoneDue(id, index).catch(() => null),
+    ),
+  );
+}
+
+// ── Party index + summary reads ──────────────────────────────────────────────
 
 /**
  * Decode one entry from the `get_escrow_summaries` vector.
@@ -335,7 +299,7 @@ export function decodeEscrowSummary(raw: unknown, index: number): OnChainEscrowS
   const field = `summaries[${index}]`;
   const rec = asRecord(raw, field);
 
-  // The id may come back as a u32 bigint - coerce to number.
+  // The id may come back as a u32 bigint — coerce to number.
   const rawId = required(rec, 'id', field);
   const id: number =
     typeof rawId === 'bigint' ? Number(rawId) :
@@ -419,7 +383,7 @@ export async function getEscrowSummaries(
   return results.flat();
 }
 
-// TX builders
+// ── TX builders ─────────────────────────────────────────────────────────────
 export type BuiltTx = {
   xdr: string;
   networkPassphrase: string;
@@ -562,39 +526,6 @@ export async function buildOpenDisputeTx(
   return buildTx(caller, op);
 }
 
-/**
- * Build `submit_evidence`: attach one file digest to a disputed escrow.
- * The contract stores `(caller, evidence_hash, ledger timestamp)`; only a
- * `BytesN<32>` is accepted, so the digest is validated before building.
- */
-export async function buildSubmitEvidenceTx(
-  id: number,
-  caller: string,
-  evidenceHash: string,
-): Promise<BuiltTx> {
-  let bytes: Uint8Array;
-  try {
-    bytes = hexToBytes(evidenceHash);
-  } catch {
-    throw new EvidenceError(
-      `Evidence hash must be ${EVIDENCE_HASH_BYTES} bytes of hex; received "${evidenceHash}".`,
-    );
-  }
-  if (bytes.length !== EVIDENCE_HASH_BYTES) {
-    throw new EvidenceError(
-      `Evidence hash must be ${EVIDENCE_HASH_BYTES} bytes; received ${bytes.length}.`,
-    );
-  }
-  const contract = getEscrowContract();
-  const op = contract.call(
-    'submit_evidence',
-    escrowIdScVal(id),
-    nativeToScVal(caller, { type: 'address' }),
-    nativeToScVal(bytes, { type: 'bytes' }),
-  );
-  return buildTx(caller, op);
-}
-
 export async function buildResolveDisputeTx(
   caller: string,
   id: number,
@@ -668,7 +599,61 @@ export async function getReviewWindow(id: number): Promise<number> {
   throw new Error(`Unexpected review window type: ${typeof native}`);
 }
 
-// Storage TTL checks
+export type OnChainChangeOrder = {
+  proposer: string;
+  amounts: bigint[];
+};
+
+function unwrapOption(value: unknown): unknown {
+  if (Array.isArray(value) && value.length === 1) return value[0];
+  return value;
+}
+
+/** Read the pending full-length change order, or null when none is pending. */
+export async function getChangeOrder(id: number): Promise<OnChainChangeOrder | null> {
+  const retval = await simulateRead('get_change_order', [escrowIdScVal(id)]);
+  const native = unwrapOption(scValToNative(retval));
+  if (native === null || native === undefined) return null;
+  const record = asRecord(native, 'change_order');
+  const proposer = required(record, 'proposer', 'change_order');
+  const amounts = required(record, 'amounts', 'change_order');
+  if (typeof proposer !== 'string' || !Array.isArray(amounts)) {
+    throw new EscrowDecodeError('change_order', native);
+  }
+  return {
+    proposer,
+    amounts: amounts.map((value, index) => asBigInt(value, `change_order.amounts[${index}]`)),
+  };
+}
+
+function amountVector(amounts: readonly bigint[]): xdr.ScVal {
+  return xdr.ScVal.scvVec(amounts.map((amount) => nativeToScVal(amount, { type: 'i128' })));
+}
+
+export async function buildProposeChangeOrderTx(
+  id: number,
+  amounts: readonly bigint[],
+  sourceAddress: string,
+): Promise<BuiltTx> {
+  const op = getEscrowContract().call(
+    'propose_change_order',
+    escrowIdScVal(id),
+    amountVector(amounts),
+  );
+  return buildTx(sourceAddress, op);
+}
+
+export async function buildAcceptChangeOrderTx(id: number, sourceAddress: string): Promise<BuiltTx> {
+  const op = getEscrowContract().call('accept_change_order', escrowIdScVal(id));
+  return buildTx(sourceAddress, op);
+}
+
+export async function buildRejectChangeOrderTx(id: number, sourceAddress: string): Promise<BuiltTx> {
+  const op = getEscrowContract().call('reject_change_order', escrowIdScVal(id));
+  return buildTx(sourceAddress, op);
+}
+
+// ── Storage TTL checks ──────────────────────────────────────────────────────
 
 /** Escrow storage variants: `ContractV` (current) and legacy `Contract`. */
 export type EscrowStorageKeyVersion = 'current' | 'legacy';
@@ -881,7 +866,7 @@ export async function getEscrowStorageTtl(
 // Re-export the shared warning threshold for callers that display it.
 export { STORAGE_TTL_WARNING_LEDGERS };
 
-// Utilities
+// ── Utilities ───────────────────────────────────────────────────────────────
 
 /** Format stroops (bigint) as 7-decimal XLM string. No Number() on stroop values. */
 export function formatStroops(stroops: bigint): string {

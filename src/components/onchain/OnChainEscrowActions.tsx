@@ -35,6 +35,7 @@ import { useIsArbiter } from '@/lib/stellar/useIsArbiter';
 import OnChainDisputePanel from './OnChainDisputePanel';
 import { OnChainMilestoneReview } from './OnChainMilestoneReview';
 import { StorageTtlNotice } from './StorageTtlNotice';
+import ChangeOrderPanel from './ChangeOrderPanel';
 
 // ── Guard logic (pure, exported for tests) ───────────────────────────────────
 
@@ -673,6 +674,13 @@ export default function OnChainEscrowActions({ id }: OnChainEscrowActionsProps) 
             />
           </div>
         )}
+
+        <ChangeOrderPanel
+          escrow={escrow}
+          address={address ?? null}
+          isBusy={isBusy}
+          onSuccess={() => load(true)}
+        />
 
         {/* Milestones */}
         {escrow.milestones.length > 0 && (
