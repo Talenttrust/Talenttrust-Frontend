@@ -61,6 +61,7 @@ function toViewFilter(raw: string | null): ViewFilter {
   return "all";
 }
 import { useOptionalToast } from "@/components/toast/ToastProvider";
+import { useI18n } from "@/i18n/I18nProvider";
 
 function EscrowCardSkeleton() {
   return (
@@ -96,6 +97,7 @@ export function EscrowDashboard() {
   // "My escrows": All / As client / As freelancer, persisted as ?view=
   const view = toViewFilter(searchParams.get("view"));
   const wallet = useOptionalWallet();
+  const { t, formatNumber, formatDate } = useI18n();
   const [fallbackAddress, setFallbackAddress] = useState<string | null>(null);
   useEffect(() => {
     if (wallet) return;
@@ -179,7 +181,7 @@ export function EscrowDashboard() {
         message:
           e instanceof ApiError
             ? e.userMessage
-            : `Could not reach the API: ${detail}`,
+            : t('dashboard.seeSystemStatus'),
         detail,
       });
       setContracts([]);
@@ -407,7 +409,7 @@ export function EscrowDashboard() {
       } catch (e) {
         if (e instanceof ApiError && e.kind === "aborted") return;
         const detail = e instanceof ApiError ? e.message : (e as Error).message;
-        const message = e instanceof ApiError ? e.userMessage : detail || "Action failed. Please retry.";
+        const message = e instanceof ApiError ? e.userMessage : detail || t('dashboard.actionFailed');
         setCardErrors((prev) => ({ ...prev, [contractId]: { message, detail } }));
         setAnnouncement(`Error: ${message}`);
         toast.error(detail);
@@ -422,7 +424,7 @@ export function EscrowDashboard() {
   const resolveDispute = async (c: EscrowContract, freelancerBps: number) => {
     assertNotPaused({ status: contractStatus });
     setBusy(c.id);
-    setAnnouncement("Resolving dispute…");
+    setAnnouncement(t('dashboard.resolvingDispute'));
     try {
       const response = await api(`/api/v1/contracts/${c.id}/resolve`, {
         method: "POST",
@@ -434,7 +436,7 @@ export function EscrowDashboard() {
       } else {
         await load();
       }
-      setAnnouncement("Dispute resolved");
+      setAnnouncement(t('dashboard.disputeResolved'));
       toast.success(`Escrow #${c.id} resolved`);
     } catch (e) {
       const message = e instanceof ApiError ? e.userMessage : (e as Error).message;
@@ -460,7 +462,7 @@ export function EscrowDashboard() {
       delete next[c.id];
       return next;
     });
-    setAnnouncement("Submitting rating…");
+    setAnnouncement(t('dashboard.submittingRating'));
     try {
       const reputation = await api<Reputation>(`/api/v1/contracts/${c.id}/reputation`, {
         method: "POST",
@@ -468,7 +470,7 @@ export function EscrowDashboard() {
       }).then(unwrapReputation);
       if (reputation) setRated((prev) => ({ ...prev, [c.id]: reputation }));
       await load();
-      setAnnouncement("Rating submitted");
+      setAnnouncement(t('dashboard.ratingSubmitted'));
       toast.success(`Rating submitted for escrow #${c.id}`);
     } catch (e) {
       if (e instanceof ApiError && e.kind === "aborted") return;
@@ -506,7 +508,7 @@ export function EscrowDashboard() {
     const client = normalizeAddress(form.client);
     const freelancer = normalizeAddress(form.freelancer);
     if (client === freelancer) {
-      setCrossFieldError('Client and freelancer must be different addresses.');
+      setCrossFieldError(t('dashboard.clientFreelancerSameError'));
       freelancerRef.current?.focus();
       return;
     }
@@ -533,15 +535,15 @@ export function EscrowDashboard() {
         method: 'POST',
         body: { title: form.title, client, freelancer, milestones },
       }),
-      { pending: "Creating escrow…", success: "Escrow created" },
+      { pending: t('dashboard.creatingEscrow'), success: t('dashboard.escrowCreated') },
       (result) => {
         const created = unwrapContract(result);
         if (created?.id) {
-          toast.success(`Escrow #${created.id} created`, {
+          toast.success(t('dashboard.escrowCreated'), {
             action: { label: "View escrow", onClick: () => viewEscrow(created.id) },
           });
         } else {
-          toast.success("Escrow created");
+          toast.success(t('dashboard.escrowCreated'));
         }
       },
     );
@@ -560,10 +562,10 @@ export function EscrowDashboard() {
 
       <section aria-labelledby="create-escrow-heading">
         <h2 id="create-escrow-heading" className="sr-only">
-          Create escrow
+          {t('dashboard.createEscrowHeading')}
         </h2>
         <fieldset className="create-mode">
-          <legend>Mode</legend>
+          <legend>{t('dashboard.modeLabel')}</legend>
           <label>
             <input
               type="radio"
@@ -572,7 +574,7 @@ export function EscrowDashboard() {
               checked={createMode === "demo"}
               onChange={() => setCreateMode("demo")}
             />
-            Demo API
+            {t('dashboard.modeDemoApi')}
           </label>
           <label>
             <input
@@ -582,12 +584,12 @@ export function EscrowDashboard() {
               checked={createMode === "onchain"}
               onChange={() => setCreateMode("onchain")}
             />
-            On-chain (testnet)
+            {t('dashboard.modeOnchain')}
           </label>
         </fieldset>
         {createMode === "onchain" ? (
           <div className="card form">
-            <h3 id="new-escrow">New escrow</h3>
+            <h3 id="new-escrow">{t('dashboard.newEscrow')}</h3>
             <OnchainCreateForm />
           </div>
         ) : (
@@ -598,9 +600,9 @@ export function EscrowDashboard() {
           aria-labelledby="new-escrow"
           aria-busy={busy === "new"}
         >
-          <h3 id="new-escrow">New escrow</h3>
+          <h3 id="new-escrow">{t('dashboard.newEscrow')}</h3>
           <div className="field">
-            <label htmlFor="title">Title</label>
+            <label htmlFor="title">{t('dashboard.titleLabel')}</label>
             <input
               id="title"
               className="input"
@@ -611,23 +613,23 @@ export function EscrowDashboard() {
           <AddressInput
             ref={clientRef}
             id="client"
-            label="Client address"
+            label={t('dashboard.clientAddressLabel')}
             value={form.client}
             onChange={(client) => setForm((current) => ({ ...current, client }))}
-            placeholder="G... Stellar account address"
-            description="56 characters, starting with G. Checksum is verified before submitting."
+            placeholder={t('dashboard.addressPlaceholder')}
+            description={t('dashboard.clientAddressDescription')}
           />
           <AddressInput
             ref={freelancerRef}
             id="freelancer"
-            label="Freelancer address"
+            label={t('dashboard.freelancerAddressLabel')}
             value={form.freelancer}
             onChange={(freelancer) => {
               setCrossFieldError(null);
               setForm((current) => ({ ...current, freelancer }));
             }}
-            placeholder="G... Stellar account address"
-            description="Must be a different account from the client."
+            placeholder={t('dashboard.addressPlaceholder')}
+            description={t('dashboard.freelancerAddressDescription')}
             error={crossFieldError}
           />
           <MilestoneBuilder
@@ -643,7 +645,7 @@ export function EscrowDashboard() {
             type="submit"
             disabled={busy === "new"}
           >
-            {busy === "new" ? "Creating..." : "Create escrow"}
+            {busy === "new" ? t('dashboard.creating') : t('dashboard.createEscrow')}
           </button>
         </form>
         )}
@@ -655,9 +657,9 @@ export function EscrowDashboard() {
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => setShortcutsOpen(true)}
-            aria-label="Keyboard shortcuts (?)"
+            aria-label={`${t('dashboard.shortcutsButton')} (?)`}
           >
-            Shortcuts <kbd className="palette-kbd">?</kbd>
+            {t('dashboard.shortcutsButton')} <kbd className="palette-kbd">?</kbd>
           </button>
           <ExportMenu contracts={visible} />
           <FilterPresets
@@ -671,7 +673,7 @@ export function EscrowDashboard() {
           <div className="alert alert-error" role="alert" title={error.detail}>
             {error.message}{" "}
             <Link href="/status" className="alert-link">
-              See system status
+              {t('dashboard.seeSystemStatus')}
             </Link>
           </div>
         )}
@@ -681,7 +683,7 @@ export function EscrowDashboard() {
           ref={headingRef}
           tabIndex={-1}
         >
-          Escrows
+          {t('dashboard.escrowsHeading')}
         </h2>
         <EscrowToolbar
           status={query.status}
@@ -702,11 +704,11 @@ export function EscrowDashboard() {
           {contracts !== null &&
             !error &&
             result.total > 0 &&
-            `Showing ${result.from}–${result.to} of ${result.total} escrows`}
+            t('dashboard.showingRange', { from: result.from, to: result.to, total: result.total })}
         </p>
         {contracts === null && (
           <div className="skeleton-cards" role="status" aria-live="polite">
-            <span className="sr-only">Loading…</span>
+            <span className="sr-only">{t('dashboard.loading')}</span>
             {[0, 1, 2].map((i) => (
               <EscrowCardSkeleton key={i} />
             ))}
@@ -720,21 +722,21 @@ export function EscrowDashboard() {
               className="card row empty"
               style={{ justifyContent: "space-between" }}
             >
-              <span className="muted">No escrows match these filters.</span>
+              <span className="muted">{t('dashboard.noMatchFilters')}</span>
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={clearFilters}
               >
-                Clear filters
+                {t('dashboard.clearFilters')}
               </button>
             </div>
           ) : (
             <div className="card muted">
               {roleView === "client"
-                ? "You have no escrows as client yet."
+                ? t('dashboard.noEscrowsClient')
                 : roleView === "freelancer"
-                  ? "You have no escrows as freelancer yet."
-                  : "No escrows yet. Create the first one."}
+                  ? t('dashboard.noEscrowsFreelancer')
+                  : t('dashboard.noEscrowsYet')}
             </div>
           ))}
         {result.items.map((c) => (
@@ -767,8 +769,8 @@ export function EscrowDashboard() {
                     method: "POST",
                     body: { amount },
                   }),
-                { pending: `Funding escrow #${contract.id}…`, success: `Escrow #${contract.id} funded` },
-                () => toast.success(`Escrow #${contract.id} funded`),
+                { pending: t('dashboard.fundingEscrow', { id: contract.id }), success: t('dashboard.escrowFunded', { id: contract.id }) },
+                () => toast.success(t('dashboard.escrowFunded', { id: contract.id })),
               )
             }
             onReleaseNext={(contract, milestoneIndex) =>
@@ -779,8 +781,8 @@ export function EscrowDashboard() {
                   api(`/api/v1/contracts/${contract.id}/milestones/${milestoneIndex}/release`, {
                     method: "POST",
                   }),
-                { pending: "Releasing milestone…", success: "Milestone released" },
-                () => toast.success(`Escrow #${contract.id}: milestone released`),
+                { pending: t('dashboard.releasingMilestone'), success: t('dashboard.milestoneReleased') },
+                () => toast.success(t('dashboard.milestoneReleased')),
               )
             }
             onDispute={(contract, trigger) => {
@@ -790,19 +792,19 @@ export function EscrowDashboard() {
             onCancel={async (contract) => {
               const held = contract.fundedAmount - contract.releasedAmount;
               const confirmed = await confirm({
-                title: `Cancel escrow #${contract.id}?`,
-                description: `Refund ${held} ${contract.token} to the client and close escrow #${contract.id}. This cannot be undone.`,
+                title: t('dashboard.cancelConfirmTitle', { id: contract.id }),
+                description: t('dashboard.cancelConfirmDescription', { held, token: contract.token, id: contract.id }),
                 tone: "danger",
-                confirmLabel: "Cancel escrow",
-                cancelLabel: "Keep escrow",
+                confirmLabel: t('dashboard.cancelConfirmLabel'),
+                cancelLabel: t('dashboard.cancelConfirmCancel'),
                 requireText: held > 0 ? String(contract.id) : undefined,
               });
               if (confirmed) {
                 act(
                   contract.id,
                   () => api(`/api/v1/contracts/${contract.id}/cancel`, { method: "POST" }),
-                  { pending: "Cancelling escrow…", success: "Escrow cancelled" },
-                  () => toast.success(`Escrow #${contract.id} cancelled`),
+                  { pending: t('dashboard.cancellingEscrow'), success: t('dashboard.escrowCancelled') },
+                  () => toast.success(t('dashboard.escrowCancelled')),
                 );
               }
             }}
@@ -814,8 +816,8 @@ export function EscrowDashboard() {
                     method: "POST",
                     body: { freelancerBps: 5000 },
                   }),
-                { pending: "Resolving dispute…", success: "Dispute resolved" },
-                () => toast.success(`Escrow #${contract.id} resolved`),
+                { pending: t('dashboard.resolvingDispute'), success: t('dashboard.disputeResolved') },
+                () => toast.success(t('dashboard.disputeResolved')),
               )
             }
             resolveSlot={
@@ -841,11 +843,14 @@ export function EscrowDashboard() {
                   )}
                   {rated[c.id] && (
                     <p className="small rate-note">
-                      New average: {rated[c.id].averageRating} / 5 across {rated[c.id].completedContracts}{" "}
-                      <Link href={`/reputation?address=${encodeURIComponent(c.freelancer)}`}>View reputation</Link>
+                      {t('dashboard.ratingNew', {
+                        avg: rated[c.id].averageRating,
+                        count: rated[c.id].completedContracts,
+                      })}{" "}
+                      <Link href={`/reputation?address=${encodeURIComponent(c.freelancer)}`}>{t('dashboard.viewReputation')}</Link>
                     </p>
                   )}
-                  {c.reputationIssued && !rated[c.id] && <span className="small muted">Rated. Thanks!</span>}
+                  {c.reputationIssued && !rated[c.id] && <span className="small muted">{t('dashboard.ratedThanks')}</span>}
                   {ratingErrors[c.id] && (
                     <div className="alert alert-error small" role="alert" style={{ flex: "1 1 100%", margin: 0 }}>
                       {ratingErrors[c.id]}
@@ -870,7 +875,7 @@ export function EscrowDashboard() {
           onSuccess={async () => {
             const id = disputeContract.id;
             await load();
-            toast.success(`Escrow #${id} disputed`);
+            toast.success(t('dashboard.disputeResolved'));
           }}
         />
       )}
@@ -883,14 +888,15 @@ export function EscrowDashboard() {
 }
 
 function DisputeWaiting({ contract, checking }: { contract: EscrowContract; checking: boolean }) {
+  const { t, formatDate } = useI18n();
   const openedAt = contract.dispute?.openedAt ?? contract.disputeOpenedAt ?? contract.disputedAt;
   const valid = openedAt && !Number.isNaN(Date.parse(openedAt));
   return (
     <p className="small muted resolve-waiting">
-      <span className="badge">{checking ? "Checking arbiter access" : "Awaiting arbiter decision"}</span>
+      <span className="badge">{checking ? t('dashboard.checkingArbiter') : t('dashboard.awaitingArbiter')}</span>
       {valid && (
-        <time dateTime={openedAt} aria-label="Dispute opened">
-          Opened {new Date(openedAt).toLocaleString()}
+        <time dateTime={openedAt} aria-label={t('dashboard.disputeOpened')}>
+          {t('dashboard.disputeOpened')} {formatDate(openedAt, { dateStyle: 'medium', timeStyle: 'short' })}
         </time>
       )}
     </p>

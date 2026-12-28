@@ -17,6 +17,7 @@ import OfflineIndicator from '@/components/OfflineIndicator';
 import { site, explorerUrl, apiDocsUrl, BRAND_THEME_COLORS } from '@/lib/site';
 import { rootMetadata } from '@/lib/metadata';
 import { themeScript } from '@/lib/securityHeaders';
+import { I18nProvider } from '@/i18n/I18nProvider';
 
 export const metadata = rootMetadata;
 
@@ -47,6 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
+        <I18nProvider>
         <ToastProvider>
           <WalletProvider>
             <SwrProvider>
@@ -92,6 +94,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </SwrProvider>
           </WalletProvider>
         </ToastProvider>
+        </I18nProvider>
       </body>
     </html>
   );

@@ -180,6 +180,19 @@ const FRIENDLY_KIND: Record<ApiErrorKind, string> = {
   schema: 'The API returned data in an unexpected shape. Please refresh or try again later.',
 };
 
+/**
+ * i18n catalog key for a known API error code, or null when the code is unknown.
+ * Components can pass this to `t()` to show a translated message.
+ * Falls back to the English copy stored on `ApiError.userMessage`.
+ */
+export function friendlyCodeKey(
+  code: string | undefined,
+  kind: ApiErrorKind,
+): `apiErrors.${string}` {
+  if (code && code in FRIENDLY_CODES) return `apiErrors.${code}` as `apiErrors.${string}`;
+  return `apiErrors.${kind}` as `apiErrors.${string}`;
+}
+
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   readonly status?: number;

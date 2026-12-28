@@ -8,6 +8,7 @@ import { OnChainReputation, readOnChainReputation, readOnChainClientReputation }
 import { normalizeAddress, validateAddress } from '@/lib/stellar/address';
 import { site } from '@/lib/site';
 import { addReputationLookup, loadReputationHistory } from '@/lib/reputationHistory';
+import { useI18n } from '@/i18n/I18nProvider';
 
 function isAbortError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -47,6 +48,7 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 
 export function ReputationLookup() {
   const searchParams = useSearchParams();
+  const { t } = useI18n();
 
   const [address, setAddress] = useState('');
   const [lookedUpAddress, setLookedUpAddress] = useState<string | null>(null);
@@ -262,13 +264,13 @@ export function ReputationLookup() {
     <div className="stack" style={{ maxWidth: 720, paddingBottom: 64 }}>
       <form className="card form" onSubmit={lookup}>
         <div className="field">
-          <label htmlFor="address">Freelancer address</label>
+          <label htmlFor="address">{t('reputation.freelancerAddressLabel')}</label>
           <div className="row">
             <input
               id="address"
               className="input mono"
               value={address}
-              placeholder="Enter a Stellar public address (G...)"
+              placeholder={t('reputation.addressPlaceholder')}
               autoComplete="off"
               spellCheck={false}
               onChange={(e) => {
@@ -279,7 +281,7 @@ export function ReputationLookup() {
               aria-describedby={addressError ? 'address-error' : undefined}
             />
             <button className="btn btn-primary" type="submit" disabled={busy}>
-              {busy ? 'Looking up...' : 'Look up'}
+              {busy ? t('reputation.lookingUp') : t('reputation.lookUp')}
             </button>
           </div>
           {addressError && (
@@ -292,7 +294,7 @@ export function ReputationLookup() {
         {history.length > 0 && (
           <div className="field">
             <span id="recent-lookups-label" className="small muted">
-              Recent lookups
+              {t('reputation.recentLookups')}
             </span>
             <ul
               aria-labelledby="recent-lookups-label"
@@ -318,25 +320,24 @@ export function ReputationLookup() {
       </form>
 
       {(apiResult || chainResult || apiError || chainError) && (
-        <div className="results" role="region" aria-label="Reputation results" aria-live="polite">
+        <div className="results" role="region" aria-label={t('reputation.resultsRegionLabel')} aria-live="polite">
           {mismatch && (
             <div className="notice notice-info" role="status">
-              <strong>The values differ.</strong> The TalentTrust API is a demo mirror &mdash; its data lives in memory
-              and can reset. The on-chain value recorded by the escrow contract on Stellar is authoritative.
+              <strong>{t('reputation.valueDifferTitle')}</strong> {t('reputation.valueDifferBody')}
             </div>
           )}
           {lookedUpAddress && (
             <p className="small" style={{ marginBottom: 12 }}>
               <Link href={`/freelancers/${encodeURIComponent(lookedUpAddress)}`}>
-                View full freelancer profile
+                {t('reputation.viewFullProfile')}
               </Link>
             </p>
           )}
           <div className="grid grid-2">
             {chainResult || chainError ? (
               <div className="card">
-                <h3 id="onchain-heading">On-chain (verified)</h3>
-                <p className="small muted">Stellar {site.network} &middot; get_reputation</p>
+                <h3 id="onchain-heading">{t('reputation.onchainHeading')}</h3>
+                <p className="small muted">{t('reputation.onchainSubtitle', { network: site.network })}</p>
                 {chainError ? (
                   <>
                     <div className="alert alert-error">{chainError}</div>
@@ -344,28 +345,32 @@ export function ReputationLookup() {
                       className="btn btn-secondary btn-sm"
                       type="button"
                       onClick={retryChain}
-                      aria-label="Retry on-chain reputation check"
+                      aria-label={t('reputation.retryOnchainAriaLabel')}
                     >
-                      Retry on-chain
+                      {t('reputation.retryOnchain')}
                     </button>
                   </>
                 ) : (
                   chainResult && (
                     <>
                       <dl className="stats" aria-labelledby="onchain-heading">
-                        {statRow('Completed contracts', chainResult.completedContracts, 'onchain-contracts')}
-                        {statRow('Total rating points', chainResult.totalRating, 'onchain-total')}
+                        {statRow(t('reputation.completedContracts'), chainResult.completedContracts, 'onchain-contracts')}
+                        {statRow(t('reputation.totalRatingPoints'), chainResult.totalRating, 'onchain-total')}
                         {statRow(
-                          'Average rating',
-                          `${chainResult.averageRating.toFixed(2)} / 5`,
+                          t('reputation.averageRating'),
+                          t('reputation.averageRatingValue', { avg: chainResult.averageRating.toFixed(2) }),
                           'onchain-average',
                         )}
                       </dl>
                       {clientChainResult ? (
                         <dl className="stats" style={{ marginTop: 12 }}>
-                          <dt className="muted">Client reputation</dt>
+                          <dt className="muted">{t('reputation.clientReputation')}</dt>
                           <dd>
-                            <div>{statRow('Completed contracts', clientChainResult.completedContracts, 'client-contracts')} {statRow('Total rating points', clientChainResult.totalRating, 'client-total')} {statRow('Average rating', `${clientChainResult.averageRating.toFixed(2)} / 5`, 'client-average')}</div>
+                            <div>
+                              {statRow(t('reputation.completedContracts'), clientChainResult.completedContracts, 'client-contracts')}
+                              {statRow(t('reputation.totalRatingPoints'), clientChainResult.totalRating, 'client-total')}
+                              {statRow(t('reputation.averageRating'), t('reputation.averageRatingValue', { avg: clientChainResult.averageRating.toFixed(2) }), 'client-average')}
+                            </div>
                           </dd>
                         </dl>
                       ) : null}
@@ -376,20 +381,20 @@ export function ReputationLookup() {
                           )}`}
                           target="_blank"
                           rel="noreferrer"
-                          aria-label={`View account ${address.trim()} on stellar.expert (opens in a new tab)`}
+                          aria-label={t('reputation.viewOnStellarAriaLabel', { address: address.trim() })}
                         >
-                          View on stellar.expert
+                          {t('reputation.viewOnStellar')}
                         </a>
                       </p>
                     </>
                   )
-                }}
+                )}
               </div>
             ) : null}
             {apiResult || apiError ? (
               <div className="card">
-                <h3 id="api-heading">TalentTrust API (demo)</h3>
-                <p className="small muted">In-memory demo data; may reset.</p>
+                <h3 id="api-heading">{t('reputation.apiHeading')}</h3>
+                <p className="small muted">{t('reputation.apiSubtitle')}</p>
                 {apiError ? (
                   <>
                     <div className="alert alert-error">{apiError}</div>
@@ -397,17 +402,17 @@ export function ReputationLookup() {
                       className="btn btn-secondary btn-sm"
                       type="button"
                       onClick={retryApi}
-                      aria-label="Retry API reputation check"
+                      aria-label={t('reputation.retryApiAriaLabel')}
                     >
-                      Retry API
+                      {t('reputation.retryApi')}
                     </button>
                   </>
                 ) : (
                   apiResult && (
                     <dl className="stats" aria-labelledby="api-heading">
-                      {statRow('Completed contracts', apiResult.completedContracts, 'api-contracts')}
-                      {statRow('Total rating points', apiResult.totalRating, 'api-total')}
-                      {statRow('Average rating', `${(apiResult.averageRating ?? 0).toFixed(2)} / 5`, 'api-average')}
+                      {statRow(t('reputation.completedContracts'), apiResult.completedContracts, 'api-contracts')}
+                      {statRow(t('reputation.totalRatingPoints'), apiResult.totalRating, 'api-total')}
+                      {statRow(t('reputation.averageRating'), t('reputation.averageRatingValue', { avg: (apiResult.averageRating ?? 0).toFixed(2) }), 'api-average')}
                     </dl>
                   )
                 )}

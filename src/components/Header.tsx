@@ -10,12 +10,15 @@ import { CommandPalette } from '@/components/palette/CommandPalette';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useIsArbiter } from '@/lib/stellar/useIsArbiter';
+import { LanguageSwitcher } from '@/i18n/LanguageSwitcher';
+import { useT } from '@/i18n/I18nProvider';
 
 export function Header() {
   const pathname = usePathname();
   const isArbiter = useIsArbiter();
   const { open, toggle, close, triggerRef, panelRef } = useDisclosure();
   const visibleNav = nav.filter((item) => item.href !== '/arbiter' || isArbiter === true);
+  const t = useT();
 
   // First-link ref — receives focus when the panel opens
   const firstLinkRef = useRef<HTMLAnchorElement | null>(null);
@@ -60,7 +63,7 @@ export function Header() {
   return (
     <header className="header">
       <div className="container header-inner">
-        <Link href="/" className="logo" aria-label="TalentTrust home">
+        <Link href="/" className="logo" aria-label={t('header.logoAriaLabel')}>
           <span className="logo-mark">TT</span>
           TalentTrust
         </Link>
@@ -82,10 +85,11 @@ export function Header() {
             className="btn btn-primary btn-sm"
             style={{ marginLeft: 8, color: 'var(--brand-ink)' }}
           >
-            Launch app
+            {t('header.launchApp')}
           </Link>
           <WalletButton />
           <ThemeToggle />
+          <LanguageSwitcher />
         </nav>
         <div className="header-actions">
           <NotificationBell />
@@ -102,7 +106,7 @@ export function Header() {
           <span className="menu-icon" aria-hidden="true">
             {open ? '✕' : '☰'}
           </span>
-          <span>{open ? 'Close' : 'Menu'}</span>
+          <span>{open ? t('header.menuClose') : t('header.menuOpen')}</span>
         </button>
       </div>
 
@@ -131,13 +135,16 @@ export function Header() {
           style={{ marginTop: 8, color: 'var(--brand-ink)' }}
           onClick={close}
         >
-          Launch app
+          {t('header.launchApp')}
         </Link>
         <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
           <WalletButton />
         </div>
         <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
           <ThemeToggle />
+        </div>
+        <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+          <LanguageSwitcher />
         </div>
       </nav>
 

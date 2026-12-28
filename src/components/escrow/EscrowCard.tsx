@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { EscrowContract } from '@/lib/api';
 import { MilestoneTimeline } from '@/components/milestones/MilestoneTimeline';
 import { AddressBadge } from '@/components/AddressBadge';
+import { useT } from '@/i18n/I18nProvider';
 
 export interface EscrowCardProps {
   contract: EscrowContract;
@@ -47,12 +48,17 @@ export function EscrowCard({
   onResolve,
   onRate,
 }: EscrowCardProps) {
+  const t = useT();
   const next = contract.milestones.find((m) => !m.released);
   const active = contract.status === 'Created' || contract.status === 'Funded';
   const pct = contract.totalAmount
     ? Math.min(100, Math.max(0, Math.round((contract.releasedAmount / contract.totalAmount) * 100)))
     : 0;
-  const progressValueText = `${contract.releasedAmount} of ${contract.totalAmount} ${contract.token} released`;
+  const progressValueText = t('card.progressValueText', {
+    released: contract.releasedAmount,
+    total: contract.totalAmount,
+    token: contract.token,
+  });
   const headingId = `escrow-heading-${contract.id}`;
 
   return (
@@ -77,20 +83,25 @@ export function EscrowCard({
       </div>
 
       <p className="small muted address-parties" style={{ margin: '6px 0 12px' }}>
-        Client <AddressBadge address={contract.client} label="Client" copyLabel="Copy client address" />{' '}
-        <span aria-hidden="true">&rarr; Freelancer </span>
-        <span className="sr-only">pays freelancer </span>
+        {t('card.clientLabel')}{' '}
+        <AddressBadge
+          address={contract.client}
+          label={t('card.clientLabel')}
+          copyLabel={t('card.copyClientAriaLabel')}
+        />{' '}
+        <span aria-hidden="true">&rarr; {t('card.freelancerLabel')} </span>
+        <span className="sr-only">{t('card.paysFreelancer')} </span>
         <AddressBadge
           address={contract.freelancer}
-          label="Freelancer"
-          copyLabel="Copy freelancer address"
+          label={t('card.freelancerLabel')}
+          copyLabel={t('card.copyFreelancerAriaLabel')}
         />
       </p>
 
       <div
         className="progress"
         role="progressbar"
-        aria-label={`Escrow #${contract.id} progress`}
+        aria-label={t('card.progressAriaLabel', { id: contract.id })}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={pct}
@@ -100,8 +111,16 @@ export function EscrowCard({
       </div>
 
       <p className="small muted" style={{ margin: '8px 0 0' }}>
-        Released {contract.releasedAmount} / {contract.totalAmount} {contract.token} &middot; In escrow{' '}
-        {contract.fundedAmount - contract.releasedAmount} {contract.token}
+        {t('card.released', {
+          released: contract.releasedAmount,
+          total: contract.totalAmount,
+          token: contract.token,
+        })}{' '}
+        &middot;{' '}
+        {t('card.inEscrow', {
+          held: contract.fundedAmount - contract.releasedAmount,
+          token: contract.token,
+        })}
       </p>
 
       <MilestoneTimeline
@@ -119,9 +138,9 @@ export function EscrowCard({
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={onRetry}
-              aria-label={`Retry failed action for escrow #${contract.id}`}
+              aria-label={t('card.retryAriaLabel', { id: contract.id })}
             >
-              Retry
+              {t('card.retry')}
             </button>
           )}
         </div>
@@ -133,11 +152,19 @@ export function EscrowCard({
             type="button"
             className="btn btn-primary btn-sm"
             disabled={busy}
-            aria-label={`Fund ${contract.totalAmount - contract.fundedAmount} ${contract.token} for escrow #${contract.id} ${contract.title}`}
+            aria-label={t('card.fundAriaLabel', {
+              amount: contract.totalAmount - contract.fundedAmount,
+              token: contract.token,
+              id: contract.id,
+              title: contract.title,
+            })}
             aria-describedby={headingId}
             onClick={() => onFund?.(contract, contract.totalAmount - contract.fundedAmount)}
           >
-            Fund {contract.totalAmount - contract.fundedAmount} {contract.token}
+            {t('card.fund', {
+              amount: contract.totalAmount - contract.fundedAmount,
+              token: contract.token,
+            })}
           </button>
         )}
         {active && next && contract.fundedAmount - contract.releasedAmount >= next.amount && (
@@ -145,11 +172,11 @@ export function EscrowCard({
             type="button"
             className="btn btn-primary btn-sm"
             disabled={busy}
-            aria-label={`Release next milestone for escrow #${contract.id} ${contract.title}`}
+            aria-label={t('card.releaseAriaLabel', { id: contract.id, title: contract.title })}
             aria-describedby={headingId}
             onClick={() => onReleaseNext?.(contract, next.index)}
           >
-            Release next
+            {t('card.releaseNext')}
           </button>
         )}
         {active && (
@@ -158,21 +185,21 @@ export function EscrowCard({
               type="button"
               className="btn btn-secondary btn-sm"
               disabled={busy}
-              aria-label={`Dispute escrow #${contract.id} ${contract.title}`}
+              aria-label={t('card.disputeAriaLabel', { id: contract.id, title: contract.title })}
               aria-describedby={headingId}
               onClick={(event) => onDispute?.(contract, event.currentTarget)}
             >
-              Dispute
+              {t('card.dispute')}
             </button>
             <button
               type="button"
               className="btn btn-danger btn-sm"
               disabled={busy}
-              aria-label={`Cancel escrow #${contract.id} ${contract.title}`}
+              aria-label={t('card.cancelAriaLabel', { id: contract.id, title: contract.title })}
               aria-describedby={headingId}
               onClick={() => onCancel?.(contract)}
             >
-              Cancel
+              {t('card.cancel')}
             </button>
           </>
         )}
@@ -181,24 +208,24 @@ export function EscrowCard({
             type="button"
             className="btn btn-primary btn-sm"
             disabled={busy}
-            aria-label={`Resolve 50/50 for escrow #${contract.id} ${contract.title}`}
+            aria-label={t('card.resolveAriaLabel', { id: contract.id, title: contract.title })}
             aria-describedby={headingId}
             onClick={() => onResolve?.(contract)}
           >
-            Resolve 50/50
+            {t('card.resolve5050')}
           </button>
         )}
         {contract.status === 'Completed' && ratingSlot !== undefined && ratingSlot}
         {contract.status === 'Completed' && ratingSlot === undefined && !contract.reputationIssued && (
           <>
-            <span className="small muted">Rate freelancer:</span>
+            <span className="small muted">{t('card.rateFreelancer')}</span>
             {[1, 2, 3, 4, 5].map((r) => (
               <button
                 key={r}
                 type="button"
                 className="btn btn-secondary btn-sm"
                 disabled={busy}
-                aria-label={`Rate freelancer ${r} out of 5 stars for escrow #${contract.id} ${contract.title}`}
+                aria-label={t('card.rateAriaLabel', { rating: r, id: contract.id, title: contract.title })}
                 aria-describedby={headingId}
                 onClick={() => onRate?.(contract, r)}
               >
@@ -208,7 +235,7 @@ export function EscrowCard({
           </>
         )}
         {contract.status === 'Completed' && ratingSlot === undefined && contract.reputationIssued && (
-          <span className="small muted">Rated. Thanks!</span>
+          <span className="small muted">{t('card.ratedThanks')}</span>
         )}
         {extraActions}
         <Link
@@ -216,7 +243,7 @@ export function EscrowCard({
           className="btn btn-secondary btn-sm"
           aria-label={`View on-chain activity for escrow #${contract.id} ${contract.title}`}
         >
-          Activity
+          {t('card.activity')}
         </Link>
       </div>
       {contract.status === 'Disputed' && resolveSlot}
