@@ -65,6 +65,7 @@ change, since a running deployment will not pick up a new value.
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_SITE_URL` | absolute URL | `https://talenttrust-frontend.vercel.app` | Public frontend origin used as `metadataBase` so Open Graph and canonical URLs resolve absolutely. Unset or empty falls back to the production URL; an invalid absolute URL fails configuration loading |
 | `NEXT_PUBLIC_API_URL` | absolute URL | `https://talenttrust-backend.vercel.app` | Backend API base URL. A trailing slash is stripped |
+| `NEXT_PUBLIC_MOCK_API` | `0` or `1` | `0` | Set to `1` to run the dashboard against a deterministic, stateful in-memory API in the browser. |
 | `NEXT_PUBLIC_STELLAR_NETWORK` | `testnet` \| `mainnet` \| `futurenet` (also accepts `public`) | `testnet` | Normalised to lower case. Any unrecognised value falls back to `testnet` |
 | `NEXT_PUBLIC_STELLAR_RPC_URL` | URL | Per network, see below | Soroban RPC endpoint. A trailing slash is stripped |
 | `NEXT_PUBLIC_STELLAR_CONTRACT_ID` | Stellar contract id (`C…`) | `CCZMIVUBMG5SBC47SDTC32RWLBJ2HW2DCFVWJEOKCH2IFJBZGBKTXK5W` | Deployed escrow contract |
