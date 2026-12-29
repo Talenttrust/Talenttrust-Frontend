@@ -244,50 +244,6 @@ export async function getMilestoneDues(
   );
 }
 
-// ── Due-date reads ──────────────────────────────────────────────────────────
-
-/**
- * Read one milestone's deadline (`get_milestone_due`) in unix seconds.
- * Returns `null` when the contract reports no deadline for the index.
- */
-export async function getMilestoneDue(
-  id: number,
-  index: number
-): Promise<number | null> {
-  try {
-    const retval = await simulateRead('get_milestone_due', [
-      nativeToScVal(id, { type: 'u32' }),
-      nativeToScVal(index, { type: 'u32' }),
-    ]);
-    const native = scValToNative(retval);
-    if (native === null || native === undefined) return null;
-    if (typeof native === 'bigint') return Number(native);
-    if (typeof native === 'number' && Number.isFinite(native)) return native;
-    throw new EscrowDecodeError(`milestones[${index}].due`, native);
-  } catch (err) {
-    if (err instanceof EscrowDecodeError) throw err;
-    throw new Error(parseContractError(err));
-  }
-}
-
-/**
- * Read every milestone deadline for a contract.
- *
- * A deadline read that fails (transient RPC error or a decode hiccup) yields
- * `null` for that index instead of failing the whole load — the milestone
- * simply renders without a due chip until the next refresh.
- */
-export async function getMilestoneDues(
-  id: number,
-  count: number
-): Promise<(number | null)[]> {
-  return Promise.all(
-    Array.from({ length: count }, (_, index) =>
-      getMilestoneDue(id, index).catch(() => null),
-    ),
-  );
-}
-
 // ── Party index + summary reads ──────────────────────────────────────────────
 
 /**
@@ -651,6 +607,127 @@ export async function buildAcceptChangeOrderTx(id: number, sourceAddress: string
 export async function buildRejectChangeOrderTx(id: number, sourceAddress: string): Promise<BuiltTx> {
   const op = getEscrowContract().call('reject_change_order', escrowIdScVal(id));
   return buildTx(sourceAddress, op);
+}
+
+// ── Mutual settlement negotiation ───────────────────────────────────────────
+
+/** Pending two-party settlement proposal returned by `get_settlement`. */
+export type SettlementProposal = {
+  proposer: string;
+  freelancerAmount: bigint; // stroops (i128)
+  createdAt: number;        // unix seconds (u64)
+};
+
+/** Contract validity window (seconds) for a pending settlement proposal (7 days). */
+export const SETTLEMENT_VALID_SECS = 7 * 86_400;
+
+/** Decode `Option<SettlementProposal>` returned by `get_settlement`. */
+export function decodeSettlement(raw: xdr.ScVal): SettlementProposal | null {
+  let native: unknown;
+  try {
+    native = unwrapOption(scValToNative(raw));
+  } catch {
+    throw new EscrowDecodeError('settlement', raw);
+  }
+  if (native === null || native === undefined) return null;
+
+  const record = asRecord(native, 'settlement');
+  const proposer = asString(required(record, 'proposer', 'settlement'), 'settlement.proposer');
+  const freelancerAmount = asBigInt(
+    required(record, 'freelancer_amount', 'settlement'),
+    'settlement.freelancer_amount',
+  );
+  if (freelancerAmount < 0n) {
+    throw new EscrowDecodeError('settlement.freelancer_amount', freelancerAmount);
+  }
+
+  const rawCreatedAt = required(record, 'created_at', 'settlement');
+  let createdAt: number;
+  if (typeof rawCreatedAt === 'bigint') {
+    if (rawCreatedAt < 0n || rawCreatedAt > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new EscrowDecodeError('settlement.created_at', rawCreatedAt);
+    }
+    createdAt = Number(rawCreatedAt);
+  } else if (
+    typeof rawCreatedAt === 'number' &&
+    Number.isSafeInteger(rawCreatedAt) &&
+    rawCreatedAt >= 0
+  ) {
+    createdAt = rawCreatedAt;
+  } else {
+    throw new EscrowDecodeError('settlement.created_at', rawCreatedAt);
+  }
+
+  return {
+    proposer,
+    freelancerAmount,
+    createdAt,
+  };
+}
+
+/** Read the pending settlement proposal for an escrow, or `null` when none exists. */
+export async function getSettlement(id: number): Promise<SettlementProposal | null> {
+  const idScVal = escrowIdScVal(id);
+  try {
+    const retval = await simulateRead('get_settlement', [idScVal]);
+    return decodeSettlement(retval);
+  } catch (err) {
+    if (err instanceof EscrowDecodeError) throw err;
+    throw new Error(parseContractError(err));
+  }
+}
+
+/** Build `propose_settlement(id: u64, proposer: Address, freelancer_amount: i128)`. */
+export async function buildProposeSettlementTx(
+  id: number,
+  proposer: string,
+  freelancerAmount: bigint,
+): Promise<BuiltTx> {
+  if (freelancerAmount < 0n) {
+    throw new RangeError('freelancerAmount must be non-negative');
+  }
+  const op = getEscrowContract().call(
+    'propose_settlement',
+    escrowIdScVal(id),
+    nativeToScVal(proposer, { type: 'address' }),
+    nativeToScVal(freelancerAmount, { type: 'i128' }),
+  );
+  return buildTx(proposer, op);
+}
+
+/**
+ * Build `accept_settlement(id: u64, acceptor: Address, freelancer_amount: i128)`.
+ * Echoes the exact proposed `freelancerAmount` so a changed offer cannot be
+ * accepted by mistake.
+ */
+export async function buildAcceptSettlementTx(
+  id: number,
+  acceptor: string,
+  freelancerAmount: bigint,
+): Promise<BuiltTx> {
+  if (freelancerAmount < 0n) {
+    throw new RangeError('freelancerAmount must be non-negative');
+  }
+  const op = getEscrowContract().call(
+    'accept_settlement',
+    escrowIdScVal(id),
+    nativeToScVal(acceptor, { type: 'address' }),
+    nativeToScVal(freelancerAmount, { type: 'i128' }),
+  );
+  return buildTx(acceptor, op);
+}
+
+/** Build `withdraw_settlement(id: u64, proposer: Address)`. */
+export async function buildWithdrawSettlementTx(
+  id: number,
+  proposer: string,
+): Promise<BuiltTx> {
+  const op = getEscrowContract().call(
+    'withdraw_settlement',
+    escrowIdScVal(id),
+    nativeToScVal(proposer, { type: 'address' }),
+  );
+  return buildTx(proposer, op);
 }
 
 // ── Storage TTL checks ──────────────────────────────────────────────────────

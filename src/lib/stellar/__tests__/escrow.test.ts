@@ -23,6 +23,11 @@ import {
   buildCancelTx,
   buildOpenDisputeTx,
   buildResolveDisputeTx,
+  decodeSettlement,
+  getSettlement,
+  buildProposeSettlementTx,
+  buildAcceptSettlementTx,
+  buildWithdrawSettlementTx,
   buildSubmitEvidenceTx,
   getEvidence,
   decodeEvidenceList,
@@ -98,6 +103,9 @@ describe('TX_TIMEOUT_SECONDS', () => {
     ['cancel', () => buildCancelTx(1, CLIENT)],
     ['submit_milestone', () => buildSubmitMilestoneTx(1, 0, CLIENT)],
     ['claim_milestone', () => buildClaimMilestoneTx(1, 0, CLIENT)],
+    ['propose_settlement', () => buildProposeSettlementTx(1, CLIENT, 50_000_000n)],
+    ['accept_settlement', () => buildAcceptSettlementTx(1, CLIENT, 50_000_000n)],
+    ['withdraw_settlement', () => buildWithdrawSettlementTx(1, CLIENT)],
   ])(
     'bounds the %s transaction validity to 180 s (decoded timeBounds.maxTime)',
     async (_name, build) => {
@@ -489,3 +497,151 @@ describe('fake Soroban ABI checks', () => {
 });
 
 const CLIENT_ADDR = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+
+describe('settlement read and decoder', () => {
+  const mockSimulateRead = vi.mocked(simulateRead);
+  const PROPOSER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+
+  beforeEach(() => {
+    mockSimulateRead.mockReset();
+  });
+
+  const settlementFixture = (overrides: Record<string, unknown> = {}) => {
+    const fields: Record<string, unknown> = {
+      proposer: PROPOSER,
+      freelancer_amount: 375_000_001n,
+      created_at: 1_770_000_000n,
+      ...overrides,
+    };
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) delete fields[key];
+    }
+    return nativeToScVal(fields);
+  };
+
+  it('decodes a pending SettlementProposal', () => {
+    const decoded = decodeSettlement(settlementFixture());
+    expect(decoded).toEqual({
+      proposer: PROPOSER,
+      freelancerAmount: 375_000_001n,
+      createdAt: 1_770_000_000,
+    });
+  });
+
+  it('decodes a zero freelancer_amount settlement', () => {
+    const decoded = decodeSettlement(settlementFixture({ freelancer_amount: 0n }));
+    expect(decoded?.freelancerAmount).toBe(0n);
+  });
+
+  it('decodes void (None) as null', () => {
+    expect(decodeSettlement(xdr.ScVal.scvVoid())).toBeNull();
+  });
+
+  it.each([
+    ['missing proposer', { proposer: undefined }, 'settlement.proposer'],
+    ['missing freelancer_amount', { freelancer_amount: undefined }, 'settlement.freelancer_amount'],
+    ['negative freelancer_amount', { freelancer_amount: -1n }, 'settlement.freelancer_amount'],
+    ['missing created_at', { created_at: undefined }, 'settlement.created_at'],
+    ['invalid created_at', { created_at: 'now' }, 'settlement.created_at'],
+  ])('rejects %s with EscrowDecodeError', (_name, overrides, field) => {
+    expect(() => decodeSettlement(settlementFixture(overrides))).toThrow(EscrowDecodeError);
+    expect(() => decodeSettlement(settlementFixture(overrides))).toThrow(field);
+  });
+
+  it('getSettlement calls simulateRead with u64 id and decodes the proposal', async () => {
+    mockSimulateRead.mockResolvedValue(settlementFixture());
+
+    const result = await getSettlement(42);
+
+    expect(mockSimulateRead).toHaveBeenCalledTimes(1);
+    const [method, args] = mockSimulateRead.mock.calls[0];
+    expect(method).toBe('get_settlement');
+    expect(args).toHaveLength(1);
+    expect((args[0] as xdr.ScVal).type).toBe('scvU64');
+    expect((args[0] as xdr.ScVal).toXDR('base64')).toBe(
+      xdr.ScVal.scvU64(42n).toXDR('base64'),
+    );
+    expect(result).toEqual({
+      proposer: PROPOSER,
+      freelancerAmount: 375_000_001n,
+      createdAt: 1_770_000_000,
+    });
+  });
+
+  it('getSettlement returns null when no settlement is pending', async () => {
+    mockSimulateRead.mockResolvedValue(xdr.ScVal.scvVoid());
+    expect(await getSettlement(42)).toBeNull();
+  });
+
+  it('getSettlement maps contract errors through errors.ts', async () => {
+    mockSimulateRead.mockRejectedValue(new Error('HostError: Error(Contract, #48)'));
+    await expect(getSettlement(42)).rejects.toThrow(escrowErrorMessage(48));
+  });
+});
+
+describe('settlement transaction builders', () => {
+  const CALLER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+
+  beforeEach(() => {
+    installFakeSoroban(createFakeSoroban());
+  });
+  afterEach(() => {
+    installFakeSoroban(null);
+  });
+
+  function decodeInvoke(built: { xdr: string; networkPassphrase: string }) {
+    const tx = TransactionBuilder.fromXDR(built.xdr, built.networkPassphrase) as Transaction;
+    const op = tx.operations[0] as unknown as {
+      func: { invokeContract: { functionName: { toString(): string }; args: xdr.ScVal[] } };
+    };
+    const invoke = op.func.invokeContract;
+    return { name: invoke.functionName.toString(), args: invoke.args };
+  }
+
+  it('encodes propose_settlement(id: u64, proposer: address, freelancer_amount: i128)', async () => {
+    const { name, args } = decodeInvoke(
+      await buildProposeSettlementTx(42, CALLER, 600_000_000n),
+    );
+    expect(name).toBe('propose_settlement');
+    expect(args).toHaveLength(3);
+    expect(args[0].toXDR('base64')).toBe(xdr.ScVal.scvU64(42n).toXDR('base64'));
+    expect(args[1].toXDR('base64')).toBe(
+      nativeToScVal(CALLER, { type: 'address' }).toXDR('base64'),
+    );
+    expect(args[2].toXDR('base64')).toBe(
+      nativeToScVal(600_000_000n, { type: 'i128' }).toXDR('base64'),
+    );
+  });
+
+  it('encodes accept_settlement(id: u64, acceptor: address, freelancer_amount: i128)', async () => {
+    const { name, args } = decodeInvoke(
+      await buildAcceptSettlementTx(42, CALLER, 375_000_001n),
+    );
+    expect(name).toBe('accept_settlement');
+    expect(args).toHaveLength(3);
+    expect(args[0].toXDR('base64')).toBe(xdr.ScVal.scvU64(42n).toXDR('base64'));
+    expect(args[1].toXDR('base64')).toBe(
+      nativeToScVal(CALLER, { type: 'address' }).toXDR('base64'),
+    );
+    expect(args[2].toXDR('base64')).toBe(
+      nativeToScVal(375_000_001n, { type: 'i128' }).toXDR('base64'),
+    );
+  });
+
+  it('encodes withdraw_settlement(id: u64, proposer: address)', async () => {
+    const { name, args } = decodeInvoke(
+      await buildWithdrawSettlementTx(42, CALLER),
+    );
+    expect(name).toBe('withdraw_settlement');
+    expect(args).toHaveLength(2);
+    expect(args[0].toXDR('base64')).toBe(xdr.ScVal.scvU64(42n).toXDR('base64'));
+    expect(args[1].toXDR('base64')).toBe(
+      nativeToScVal(CALLER, { type: 'address' }).toXDR('base64'),
+    );
+  });
+
+  it('rejects negative freelancer amounts for propose and accept', async () => {
+    await expect(buildProposeSettlementTx(42, CALLER, -1n)).rejects.toThrow(RangeError);
+    await expect(buildAcceptSettlementTx(42, CALLER, -1n)).rejects.toThrow(RangeError);
+  });
+});
